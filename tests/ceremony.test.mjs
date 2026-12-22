@@ -1,0 +1,610 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+const origin = process.env.TEST_ORIGIN || "http://127.0.0.1:8788";
+
+/** Creates an isolated HTTP client with its own account and selected ceremony.
+ * @returns Client with ceremony selection, API requests, and protected media access.
+ */
+function client() {
+  let cookie = "";
+  let selection = "";
+  return {
+    /** Selects a ceremony for subsequent requests.
+     * @param id Ceremony identifier.
+     */
+    select(id) {
+      selection = id ? `?award=${id}` : "";
+    },
+    /** Selects an invitation for registration or sign-in.
+     * @param link Generated invitation URL.
+     */
+    invite(link) {
+      selection = new URL(link).search;
+    },
+    /** Sends a request and retains any returned app session.
+     * @param path API action.
+     * @param values Optional JSON or multipart payload.
+     * @param expected Expected HTTP status or allowed statuses for concurrent requests.
+     * @param customOrigin Optional Origin override for CSRF checks.
+     * @returns Parsed response payload.
+     */
+    async request(path, values, expected = 200, customOrigin = origin) {
+      const response = await fetch(`${origin}/api/${path}${selection}`, {
+        method: values === undefined ? "GET" : "POST",
+        headers: {
+          Cookie: cookie,
+          Origin: customOrigin,
+          ...(values instanceof FormData
+            ? {}
+            : { "Content-Type": "application/json" }),
+        },
+        body:
+          values === undefined
+            ? undefined
+            : values instanceof FormData
+              ? values
+              : JSON.stringify(values),
+      });
+      const result = await response.json();
+      assert.ok(
+        [expected].flat().includes(response.status),
+        `${path}: ${JSON.stringify(result)}`,
+      );
+      if (response.headers.has("set-cookie"))
+        cookie = response.headers.get("set-cookie").split(";")[0];
+      return result;
+    },
+    /** Reads an asset using this client's session.
+     * @param id Asset identifier.
+     * @param headers Additional media headers.
+     * @returns Raw response for access and range assertions.
+     */
+    async media(id, headers = {}) {
+      return fetch(`${origin}/api/media/${id}`, {
+        headers: { Cookie: cookie, ...headers },
+      });
+    },
+  };
+}
+
+/** Creates a multipart image or video fixture with the corresponding byte signature.
+ * @param kind Fixture format.
+ * @returns Multipart file upload.
+ */
+function fileForm(kind = "image") {
+  const form = new FormData();
+  const image = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const video = Buffer.from(
+    "000000186674797069736f6d0000020069736f6d69736f32",
+    "hex",
+  );
+  form.set(
+    "file",
+    new Blob([kind === "image" ? image : video], {
+      type: kind === "image" ? "image/png" : "video/mp4",
+    }),
+    kind === "image" ? "memory.png" : "clip.mp4",
+  );
+  return form;
+}
+
+/** Verifies ceremony isolation, creator roles, exact nomination formats, and deadline behavior.
+ * @returns Resolves after the complete ceremony lifecycle succeeds.
+ */
+async function ceremonyLifecycle() {
+  const guest = client(),
+    host = client(),
+    member = client(),
+    other = client(),
+    secondHost = client(),
+    early = client();
+  const credentials = { password: "A local test password 123!" };
+  const publicState = await guest.request("state");
+  assert.equal(publicState.ceremony, null);
+  assert.deepEqual(publicState.categories, []);
+  assert.deepEqual(publicState.ceremonies, []);
+  await early.request(
+    "signup",
+    {
+      ...credentials,
+      name: "Independent account",
+      email: "early@example.test",
+    },
+    201,
+  );
+  assert.equal((await early.request("state")).ceremony, null);
+  await guest.request(
+    "ceremonies",
+    { ceremonyName: "Anonymous creation" },
+    401,
+  );
+  await guest.request(
+    "setup",
+    {
+      ...credentials,
+      name: "No bootstrap",
+      email: "bootstrap@example.test",
+      ceremonyName: "Not allowed",
+    },
+    401,
+  );
+  await host.request(
+    "signup",
+    { ...credentials, name: "Test Host", email: "host@example.test" },
+    201,
+  );
+  const created = await host.request(
+    "ceremonies",
+    { ceremonyName: "Friendship Integration Awards", starters: true },
+    201,
+  );
+  const awardId = created.ceremonyId;
+  host.select(awardId);
+  let state = await host.request("state");
+  assert.equal(state.ceremony.canManage, true);
+  assert.equal("role" in state.user, false);
+  assert.equal(state.joined, true);
+  assert.equal(state.categories.length, 6);
+  assert.ok(state.categories.every((category) => category.types.length === 1));
+  await secondHost.request(
+    "signup",
+    { ...credentials, name: "Second Host", email: "second@example.test" },
+    201,
+  );
+  const second = await secondHost.request(
+    "ceremonies",
+    { ceremonyName: "Independent Awards", starters: false },
+    201,
+  );
+  secondHost.select(second.ceremonyId);
+  assert.equal((await secondHost.request("state")).ceremony.canManage, true);
+  assert.equal((await secondHost.request("state")).categories.length, 0);
+  const invitation = await host.request("admin/invites", {}, 201);
+  guest.invite(invitation.url);
+  const invitationState = await guest.request("state");
+  assert.equal(invitationState.invitation.ceremonyId, awardId);
+  assert.equal(
+    invitationState.invitation.name,
+    "Friendship Integration Awards",
+  );
+  assert.equal(invitationState.user, null);
+  assert.deepEqual(invitationState.entries, []);
+  assert.deepEqual(invitationState.categories, []);
+  await guest.request("join", {}, 401);
+  guest.select(null);
+  member.invite(invitation.url);
+  const registration = await member.request(
+    "signup",
+    { ...credentials, name: "Member One", email: "member@example.test" },
+    201,
+  );
+  assert.equal(registration.ceremonyId, awardId);
+  member.select(awardId);
+  assert.equal((await member.request("state")).joined, true);
+  await other.request(
+    "signup",
+    { ...credentials, name: "Member Two", email: "other@example.test" },
+    201,
+  );
+  other.invite(invitation.url);
+  const invitedLogin = await other.request("login", {
+    ...credentials,
+    email: "other@example.test",
+  });
+  assert.equal(invitedLogin.ceremonyId, awardId);
+  other.select(awardId);
+  assert.equal((await other.request("state")).joined, true);
+  await member.request("admin/invites", {}, 403);
+  early.select(awardId);
+  assert.equal((await early.request("state")).joined, false);
+  await early.request("categories", { title: "Not joined" }, 403);
+  await early.request("join", {});
+  const invalidInvite = `${origin}/?invite=${"f".repeat(64)}`;
+  guest.invite(invalidInvite);
+  await guest.request("state", undefined, 404);
+  await guest.request(
+    "signup",
+    {
+      ...credentials,
+      name: "Bad invitation",
+      email: "bad-invite@example.test",
+    },
+    404,
+  );
+  guest.select(null);
+  await member.request("admin/start", { categoryIds: [], endsAt: 0 }, 403);
+  await guest.request("categories", { title: "Anonymous" }, 401);
+  const otherOrigin = new URL(origin);
+  otherOrigin.port = otherOrigin.port === "65535" ? "65534" : "65535";
+  await member.request(
+    "categories",
+    { title: "Cross-site" },
+    403,
+    otherOrigin.origin,
+  );
+  for (const types of [[], ["text", "image"], ["text", "text"], ["invalid"]])
+    await member.request(
+      "categories",
+      { title: "Invalid category", description: "Must have one type.", types },
+      400,
+    );
+  await member.request("categories", {
+    title: "Text only",
+    description: "A written nomination.",
+    types: ["text"],
+    theme: 3,
+  });
+  await host.request("categories", {
+    title: "Video only",
+    description: "A filmed nomination.",
+    types: ["video"],
+    theme: 4,
+  });
+  state = await host.request("state");
+  const textCategory = state.categories.find((c) => c.title === "Text only");
+  const quote = state.categories.find((c) => c.title === "Quote of the Year");
+  const imageCategory = state.categories.find(
+    (c) => c.title === "Camera Roll Hall of Fame",
+  );
+  const videoCategory = state.categories.find((c) => c.title === "Video only");
+  const emptyCategory = state.categories.find(
+    (c) => c.title === "Certified Chaos",
+  );
+  await member.request("upvote", { categoryId: quote.id, active: true });
+  await member.request("upvote", { categoryId: quote.id, active: true });
+  assert.equal(
+    (await member.request("state")).categories.find((c) => c.id === quote.id)
+      .upvotes,
+    1,
+  );
+  await member.request("upvote", { categoryId: quote.id, active: false });
+  assert.equal(
+    (await member.request("state")).categories.find((c) => c.id === quote.id)
+      .upvotes,
+    0,
+  );
+  const nomination = { title: "A memorable moment", nominee: "Sam", text: "" };
+  await member.request(
+    "entries",
+    { ...nomination, categoryId: textCategory.id, kind: "text" },
+    400,
+  );
+  await member.request(
+    "entries",
+    { ...nomination, categoryId: quote.id, kind: "text", text: "   " },
+    400,
+  );
+  await member.request(
+    "entries",
+    { ...nomination, categoryId: imageCategory.id, kind: "image" },
+    400,
+  );
+  await member.request(
+    "entries",
+    { ...nomination, categoryId: videoCategory.id, kind: "video" },
+    400,
+  );
+  const image = await member.request("upload", fileForm(), 201);
+  const secondImage = await member.request("upload", fileForm(), 201);
+  const video = await member.request("upload", fileForm("video"), 201);
+  await member.request(
+    "entries",
+    {
+      ...nomination,
+      categoryId: textCategory.id,
+      kind: "text",
+      text: "Text",
+      assetIds: [image.id],
+    },
+    400,
+  );
+  await member.request(
+    "entries",
+    {
+      ...nomination,
+      categoryId: imageCategory.id,
+      kind: "image",
+      assetIds: [image.id, secondImage.id],
+    },
+    400,
+  );
+  await member.request(
+    "entries",
+    {
+      ...nomination,
+      categoryId: videoCategory.id,
+      kind: "video",
+      assetIds: [video.id, image.id],
+    },
+    400,
+  );
+  await member.request(
+    "entries",
+    {
+      ...nomination,
+      categoryId: imageCategory.id,
+      kind: "image",
+      assetIds: [video.id],
+    },
+    400,
+  );
+  await member.request(
+    "entries",
+    {
+      ...nomination,
+      categoryId: videoCategory.id,
+      kind: "video",
+      assetIds: [image.id],
+    },
+    400,
+  );
+  await other.request(
+    "entries",
+    {
+      ...nomination,
+      categoryId: imageCategory.id,
+      kind: "image",
+      assetIds: [image.id],
+    },
+    400,
+  );
+  const spoof = new FormData();
+  spoof.set("file", new Blob(["<svg>"], { type: "image/png" }), "fake.png");
+  await member.request("upload", spoof, 400);
+  await member.request("entries", {
+    ...nomination,
+    categoryId: imageCategory.id,
+    kind: "image",
+    title: "The photograph",
+    assetIds: [image.id],
+  });
+  await member.request("entries", {
+    ...nomination,
+    categoryId: videoCategory.id,
+    kind: "video",
+    title: "The video",
+    assetIds: [video.id],
+  });
+  await host.request("entries", {
+    categoryId: quote.id,
+    title: "A speech to remember",
+    nominee: "Alex",
+    text: "I came prepared to be unprepared.",
+  });
+  await member.request("entries", {
+    categoryId: quote.id,
+    kind: "text",
+    title: "The train excuse",
+    nominee: "Sam",
+    text: "The train was early. I was on time.",
+  });
+  await host.request("entries", {
+    categoryId: quote.id,
+    title: "The weather report",
+    nominee: "Taylor",
+    text: "It was sunny until it started raining.",
+  });
+  await member.request(
+    "entries",
+    {
+      ...nomination,
+      categoryId: imageCategory.id,
+      kind: "image",
+      assetIds: [image.id],
+    },
+    400,
+  );
+  assert.equal((await member.media(image.id)).status, 200);
+  assert.equal((await host.media(image.id)).status, 200);
+  assert.equal((await other.media(image.id)).status, 404);
+  assert.equal((await guest.media(image.id)).status, 401);
+  assert.equal((await secondHost.media(image.id)).status, 404);
+  const ranged = await member.media(image.id, { Range: "bytes=0-7" });
+  assert.equal(ranged.status, 206);
+  assert.equal((await ranged.arrayBuffer()).byteLength, 8);
+  assert.equal((await other.request("state")).entries.length, 0);
+  const participantState = await member.request("state");
+  assert.equal(participantState.entries.length, 3);
+  assert.equal(participantState.ceremony.canManage, false);
+  const memberAward = await member.request(
+    "ceremonies",
+    { ceremonyName: "Member's Own Awards", starters: false },
+    201,
+  );
+  member.select(memberAward.ceremonyId);
+  const organizerState = await member.request("state");
+  assert.deepEqual(organizerState.user, participantState.user);
+  assert.equal(organizerState.ceremony.canManage, true);
+  assert.equal(
+    organizerState.ceremonies.find((ceremony) => ceremony.id === awardId)
+      .canManage,
+    false,
+  );
+  await member.request("upvote", { categoryId: quote.id, active: true }, 404);
+  await member.request(
+    "entries",
+    {
+      ...nomination,
+      categoryId: quote.id,
+      kind: "text",
+      text: "No cross-ceremony entries",
+    },
+    404,
+  );
+  await member.request("categories", {
+    title: "Own category",
+    description: "For this ceremony only.",
+    types: ["text"],
+    theme: 1,
+  });
+  let ownState = await member.request("state");
+  const ownCategory = ownState.categories[0];
+  await member.request("entries", {
+    ...nomination,
+    categoryId: ownCategory.id,
+    kind: "text",
+    text: "Own ceremony entry",
+  });
+  await member.request("entries", {
+    ...nomination,
+    categoryId: ownCategory.id,
+    kind: "text",
+    title: "Another own ceremony entry",
+    text: "Another entry for the one-vote ballot.",
+  });
+  ownState = await member.request("state");
+  const [ownFirst, ownSecond] = ownState.entries;
+  await member.request("admin/start", {
+    categoryIds: [ownCategory.id],
+    endsAt: Date.now() + 90000,
+  });
+  await member.request("vote", { entryId: ownFirst.id });
+  await member.request("vote", { entryId: ownSecond.id });
+  assert.deepEqual((await member.request("state")).votes[ownCategory.id], [
+    ownSecond.id,
+  ]);
+  await member.request("admin/close", {});
+  assert.equal((await member.request("state")).ceremony.phase, "closed");
+  member.select(awardId);
+  assert.equal((await member.request("state")).ceremony.canManage, false);
+  assert.equal((await member.request("state")).ceremony.phase, "nominations");
+  await member.request(
+    "admin/start",
+    { categoryIds: [quote.id], endsAt: Date.now() + 90000 },
+    403,
+  );
+  host.select(memberAward.ceremonyId);
+  await host.request("admin/reveal", {}, 403);
+  host.select(awardId);
+  state = await host.request("state");
+  assert.equal(state.entries.length, 5);
+  assert.ok(state.entries.every((e) => e.votes === undefined));
+  const first = state.entries.find((e) => e.nominee === "Alex");
+  const secondEntry = state.entries.find((e) => e.title === "The train excuse");
+  const thirdEntry = state.entries.find(
+    (e) => e.title === "The weather report",
+  );
+  const excluded = state.entries.find((e) => e.categoryId === videoCategory.id);
+  await member.request("vote", { entryId: first.id }, 409);
+  await host.request(
+    "admin/start",
+    { categoryIds: [emptyCategory.id], endsAt: Date.now() + 90000 },
+    400,
+  );
+  await host.request(
+    "admin/start",
+    { categoryIds: [quote.id], endsAt: Date.now() - 1000 },
+    400,
+  );
+  await host.request(
+    "admin/start",
+    { categoryIds: [ownCategory.id], endsAt: Date.now() + 90000 },
+    400,
+  );
+  const endsAt = Date.now() + 61000;
+  for (const voteLimits of [
+    { [quote.id]: 0 },
+    { [quote.id]: 1.5 },
+    { [quote.id]: 4 },
+    { [ownCategory.id]: 1 },
+  ])
+    await host.request(
+      "admin/start",
+      { categoryIds: [quote.id, imageCategory.id], voteLimits, endsAt },
+      400,
+    );
+  await host.request("admin/start", {
+    categoryIds: [quote.id, imageCategory.id],
+    voteLimits: { [quote.id]: 2 },
+    endsAt,
+  });
+  state = await other.request("state");
+  assert.equal(state.ceremony.phase, "voting");
+  assert.equal(state.entries.length, 4);
+  assert.equal(state.categories.find((c) => c.id === quote.id).voteLimit, 2);
+  assert.equal(
+    state.categories.find((c) => c.id === imageCategory.id).voteLimit,
+    1,
+  );
+  assert.equal((await other.media(image.id)).status, 200);
+  assert.equal((await other.media(video.id)).status, 404);
+  assert.deepEqual((await guest.request("state")).categories, []);
+  await member.request("categories", { title: "Too late" }, 409);
+  await member.request(
+    "entries",
+    { ...nomination, categoryId: quote.id, kind: "text", text: "Late" },
+    409,
+  );
+  await member.request("upvote", { categoryId: quote.id, active: true }, 409);
+  await member.request("upload", fileForm(), 409);
+  await member.request("vote", { entryId: excluded.id }, 404);
+  await host.request("admin/reveal", {}, 409);
+  await member.request("vote", { entryId: first.id });
+  const competingReplies = await Promise.all([
+    member.request("vote", { entryId: secondEntry.id }, [200, 409]),
+    member.request("vote", { entryId: thirdEntry.id }, [200, 409]),
+  ]);
+  assert.equal(competingReplies.filter((reply) => reply.ok).length, 1);
+  await member.request("vote", { entryId: first.id });
+  state = await member.request("state");
+  assert.equal(state.votes[quote.id].length, 2);
+  assert.ok(state.votes[quote.id].includes(first.id));
+  await member.request("vote", { entryId: first.id, remove: true });
+  await member.request("vote", { entryId: thirdEntry.id, remove: true });
+  await member.request("vote", { entryId: secondEntry.id });
+  await other.request("vote", { entryId: first.id });
+  state = await member.request("state");
+  assert.equal(state.stats.votes, 2);
+  assert.deepEqual(state.votes[quote.id], [secondEntry.id]);
+  assert.ok(state.entries.every((e) => e.votes === undefined));
+  console.log(
+    `Ceremony ${awardId} is voting. Creator roles, isolated ceremonies, nomination validation, media privacy, and ballot checks passed. Waiting for the real deadline.`,
+  );
+  await new Promise((resolve) =>
+    setTimeout(resolve, Math.max(0, endsAt - Date.now() + 250)),
+  );
+  await member.request("vote", { entryId: first.id }, 409);
+  await member.request("vote", { entryId: secondEntry.id, remove: true }, 409);
+  state = await member.request("state");
+  assert.equal(state.ceremony.phase, "closed");
+  assert.equal(
+    state.ceremonies.find((ceremony) => ceremony.id === awardId).phase,
+    "closed",
+  );
+  assert.ok(state.entries.every((e) => e.votes === undefined));
+  const results = await host.request("state");
+  assert.equal(results.entries.find((e) => e.id === first.id).votes, 1);
+  assert.equal(results.entries.find((e) => e.id === secondEntry.id).votes, 1);
+  await member.request("admin/reveal", {}, 403);
+  await host.request("admin/reveal", {});
+  state = await member.request("state");
+  assert.equal(state.ceremony.revealed, 1);
+  assert.equal(state.entries.find((e) => e.id === first.id).votes, 1);
+  await member.request("logout", {});
+  assert.equal((await member.request("state")).user, null);
+  await member.request(
+    "login",
+    { email: "member@example.test", password: "Wrong password" },
+    401,
+  );
+  await member.request("login", {
+    email: "member@example.test",
+    ...credentials,
+  });
+  assert.equal((await member.request("state")).ceremony.canManage, false);
+  member.select(memberAward.ceremonyId);
+  assert.equal((await member.request("state")).ceremony.canManage, true);
+  console.log(
+    "Automatic closure, private results, shared ties, password login, and ceremony-specific admin roles passed.",
+  );
+}
+
+test(
+  "Friendship Awards ceremony lifecycle and isolation",
+  { timeout: 120000 },
+  ceremonyLifecycle,
+);
