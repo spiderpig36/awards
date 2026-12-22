@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type ReactNode,
@@ -20,6 +21,7 @@ import {
 import type { Category, Entry } from "@/lib/types";
 import type { Drumroll } from "@/lib/drumroll";
 import { ceremonyPodium } from "@/lib/podium";
+import { LanguageSelect, useLanguage } from "./language";
 
 const places = ["", "1st place", "2nd place", "3rd place"];
 const confettiColors = ["#e9b6ff", "#f7cf76", "#ff9ebf", "#a2eee6", "#c5b9ff"];
@@ -110,9 +112,11 @@ export function CeremonyPresentation({
   drumroll,
   onClose,
 }: PresentationProps) {
+  const { t } = useLanguage();
   const [slide, setSlide] = useState(0);
   const [revealedCount, setRevealedCount] = useState(0);
   const [muted, setMuted] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
   const category = categories[slide];
   const podium = useMemo(
     () =>
@@ -124,6 +128,8 @@ export function CeremonyPresentation({
   const revealed = podium[revealedCount - 1];
   const upcoming = podium[revealedCount];
   const canGoNext = !upcoming && slide + 1 < categories.length;
+  const votes = revealed?.entries[0].votes ?? 0;
+  const hasMedia = revealed?.entries.some((entry) => entry.assets.length > 0);
 
   /** Moves to another category and covers its results.
    * @param direction A step backward or forward in the category list.
@@ -137,10 +143,18 @@ export function CeremonyPresentation({
     [slide, canGoNext],
   );
 
-  /** Uncovers the next available place in the active category. */
-  const revealNext = useCallback(() => {
-    setRevealedCount((count) => Math.min(count + 1, podium.length));
-  }, [podium.length]);
+  /** Reveals the next place or moves to the next category after its final reveal. */
+  const advance = useCallback(() => {
+    if (revealedCount < podium.length) {
+      setRevealedCount((count) => Math.min(count + 1, podium.length));
+    } else {
+      move(1);
+    }
+  }, [revealedCount, podium.length, move]);
+
+  useEffect(() => {
+    content.current?.scrollTo({ top: 0, behavior: "instant" });
+  }, [slide, revealedCount]);
 
   useEffect(() => {
     if (!drumroll || muted || revealedCount >= podium.length) return;
@@ -156,28 +170,39 @@ export function CeremonyPresentation({
   }, [slide, revealedCount, podium.length, muted, drumroll]);
 
   useEffect(() => {
-    /** Handles stage shortcuts, leaving native controls to accept their own keystrokes.
+    /** Handles stage shortcuts and preserves native video and language controls.
      * @param event Keyboard event in the presentation.
      */
     function handleKey(event: KeyboardEvent) {
-      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey)
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      )
         return;
-      if (event.key === "Escape") onClose();
-      if (event.target instanceof HTMLElement && event.target.closest("video"))
+      if (event.key === "Escape" && !event.repeat) {
+        onClose();
         return;
+      }
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest("video, select")) return;
+      if (event.key === " ") {
+        event.preventDefault();
+        if (!event.repeat) advance();
+        return;
+      }
+      if (event.repeat) return;
       if (event.key === "ArrowLeft") move(-1);
       if (event.key === "ArrowRight") move(1);
-      if (event.key !== " " && event.key !== "Enter") return;
-      if (event.target instanceof HTMLElement && event.target.closest("button"))
-        return;
-      if (revealedCount < podium.length) {
+      if (event.key === "Enter" && upcoming && !target?.closest("button")) {
         event.preventDefault();
-        revealNext();
+        advance();
       }
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [onClose, move, revealedCount, podium.length, revealNext]);
+  }, [onClose, move, upcoming, advance]);
 
   return (
     <div className="presentation">
@@ -196,27 +221,32 @@ export function CeremonyPresentation({
           <Sparkles size={23} /> Friendship Awards
         </span>
         <div className="presentation-actions">
+          <LanguageSelect />
           {drumroll && (
             <button
               className="icon-button ghost"
-              aria-label={muted ? "Enable drumroll" : "Mute drumroll"}
-              title={muted ? "Enable drumroll" : "Mute drumroll"}
+              aria-label={muted ? t("Enable drumroll") : t("Mute drumroll")}
+              title={muted ? t("Enable drumroll") : t("Mute drumroll")}
               onClick={() => setMuted(!muted)}
             >
               {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
             </button>
           )}
           <button className="button ghost" onClick={onClose}>
-            <X size={17} /> Exit presentation
+            <X size={17} />
+            {" " + t("Exit presentation")}
           </button>
         </div>
       </div>
-      <div className="presentation-content">
+      <div
+        className={`presentation-content ${hasMedia ? "has-media" : ""}`}
+        ref={content}
+      >
         <p className="eyebrow">
           {name}
           {category && ` · ${slide + 1} / ${categories.length}`}
         </p>
-        <h1>{category?.title ?? "The Ceremony"}</h1>
+        <h1>{category?.title ?? t("The Ceremony")}</h1>
         <div className="presentation-line" />
         <div className="presentation-result" aria-live="polite">
           {revealed ? (
@@ -225,17 +255,17 @@ export function CeremonyPresentation({
               key={revealed.place}
               data-place={revealed.place}
             >
-              <p className="eyebrow">
-                {places[revealed.place]}
-                {revealed.entries.length > 1 && " · Tie"}
+              <h2 className="winner-place">
+                {t(places[revealed.place])}
+                {revealed.entries.length > 1 && t(" · Tie")}
+              </h2>
+              <p className="winner-vote-count">
+                {votes} {votes === 1 ? t("vote") : t("votes")}
               </p>
               {revealed.entries.map((entry) => (
                 <div className="winner" key={entry.id}>
-                  <h2>{entry.nominee}</h2>
-                  <h3>{entry.title}</h3>
-                  <p>
-                    {entry.votes} {entry.votes === 1 ? "vote" : "votes"}
-                  </p>
+                  <h3 className="winner-name">{entry.nominee}</h3>
+                  {entry.title && <p className="winner-title">{entry.title}</p>}
                   {entry.text && <blockquote>{entry.text}</blockquote>}
                   {entry.assets[0]?.type.startsWith("image/") && (
                     <img
@@ -261,8 +291,8 @@ export function CeremonyPresentation({
               {!upcoming && (
                 <h2>
                   {category
-                    ? "No votes were cast"
-                    : "There are no categories to present"}
+                    ? t("No votes were cast")
+                    : t("There are no categories to present")}
                 </h2>
               )}
             </>
@@ -275,24 +305,33 @@ export function CeremonyPresentation({
           disabled={slide === 0}
           onClick={() => move(-1)}
         >
-          <ChevronLeft size={18} /> Previous category
+          <ChevronLeft size={18} />
+          {" " + t("Previous category")}
         </button>
         {upcoming && (
-          <button className="button reveal-button" onClick={revealNext}>
-            <Sparkles size={18} /> Reveal {places[upcoming.place]}
+          <button
+            className="button reveal-button"
+            aria-keyshortcuts="Space"
+            onClick={advance}
+          >
+            <Sparkles size={18} />
+            {t("Reveal {place}", { place: t(places[upcoming.place]) })}
           </button>
         )}
         <button
           className="button ghost"
           disabled={!canGoNext}
-          onClick={() => move(1)}
+          aria-keyshortcuts={canGoNext ? "Space" : undefined}
+          onClick={advance}
         >
-          Next category <ChevronRight size={18} />
+          {t("Next category") + " "}
+          <ChevronRight size={18} />
         </button>
+        {(upcoming || canGoNext) && <span>{t("Space to advance")}</span>}
         <button
           className="icon-button"
-          aria-label="Enter fullscreen"
-          title="Enter fullscreen"
+          aria-label={t("Enter fullscreen")}
+          title={t("Enter fullscreen")}
           onClick={() =>
             document.documentElement.requestFullscreen?.().catch(() => {})
           }

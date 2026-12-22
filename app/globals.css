@@ -886,11 +886,20 @@ h3 {
 .category-body {
   padding: 20px 18px 0;
 }
+.category-summary {
+  display: flow-root;
+  position: relative;
+}
 .category-title {
   text-align: left;
   padding: 0;
 }
-.category-title h3 {
+.category-title::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.category-summary > h3 {
   font-size: 15px;
   letter-spacing: -0.45px;
   line-height: 1.45;
@@ -899,7 +908,7 @@ h3 {
 .category-title:hover {
   color: var(--purple);
 }
-.category-body > p {
+.category-summary > p {
   font-size: 12px;
   color: #968b9f;
   line-height: 1.8;
@@ -1862,50 +1871,62 @@ h3 {
 }
 .presentation-controls > span {
   font-size: 12px;
-  color: #826b93;
+  color: #c9acd9;
 }
 .presentation-controls .icon-button {
   color: #b79ac9;
 }
 .winner-reveal {
-  padding: 40px 0;
+  --place-color: #e5c981;
+  padding: 16px 0;
   animation: reveal 0.7s ease both;
 }
-.winner-reveal > .eyebrow {
-  color: #b79ac9;
-  margin-bottom: 28px;
-  font-size: 12px;
+.winner-reveal[data-place="2"] {
+  --place-color: #e3edfa;
 }
-.winner h2 {
+.winner-reveal[data-place="3"] {
+  --place-color: #f0ba99;
+}
+.winner-place,
+.winner-name {
   font-family: Georgia, serif;
-  font-size: clamp(40px, 7vw, 90px);
-  color: #e5c981;
   font-weight: 400;
-  letter-spacing: -1px;
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
-.winner h3 {
-  font-size: 20px;
-  margin-top: 20px;
-  font-weight: 500;
-  color: #d6bce8;
+.winner-place {
+  color: var(--place-color);
+  font-size: clamp(36px, 5.8vw, 76px);
+  letter-spacing: -0.03em;
 }
-.winner p {
-  font-size: 14px;
-  margin-top: 10px;
-  color: #a586ba;
+.winner-vote-count {
+  color: #e4cdef;
+  font-size: clamp(14px, 1.7vw, 20px);
+  margin: 4px 0 22px;
+}
+.winner-name {
+  color: #f6edf9;
+  font-size: clamp(25px, 3.5vw, 46px);
+}
+.winner-title {
+  color: #dfc7ed;
+  font-size: clamp(14px, 2vw, 18px);
+  margin-top: 6px;
 }
 .winner {
-  margin-bottom: 30px;
+  margin-bottom: 22px;
+}
+.winner:last-child {
+  margin-bottom: 0;
 }
 .winner img,
 .winner video {
-  max-width: 500px;
-  width: 100%;
-  max-height: 260px;
+  display: block;
+  max-width: min(100%, 640px);
+  max-height: min(29dvh, 360px);
   object-fit: contain;
   border-radius: 10px;
-  margin-top: 25px;
+  margin: 12px auto 0;
 }
 .spin {
   animation: spin 1.2s linear infinite;
@@ -1950,10 +1971,10 @@ h3 {
   .category-art {
     height: 185px;
   }
-  .category-title h3 {
+  .category-summary > h3 {
     font-size: 17px;
   }
-  .category-body > p {
+  .category-summary > p {
     font-size: 14px;
   }
   .category-formats > span {
@@ -2029,7 +2050,7 @@ h3 {
   .category-body {
     padding: 17px 14px 0;
   }
-  .category-title h3 {
+  .category-summary > h3 {
     font-size: 14px;
   }
   .category-toolbar {
@@ -2154,10 +2175,10 @@ h3 {
     left: calc(50% + 100px);
     max-width: calc(100vw - 260px);
   }
-  .category-title h3 {
+  .category-summary > h3 {
     font-size: 15px;
   }
-  .category-body > p {
+  .category-summary > p {
     font-size: 14px;
   }
   .category-art {
@@ -2301,7 +2322,7 @@ h3 {
   .category-body {
     padding: 20px 17px 0;
   }
-  .category-body > p {
+  .category-summary > p {
     font-size: 14px;
   }
   .category-grid {
@@ -2463,10 +2484,10 @@ h3 {
   .category-body {
     padding: 21px 21px 0;
   }
-  .category-title h3 {
+  .category-summary > h3 {
     font-size: 18px;
   }
-  .category-body > p {
+  .category-summary > p {
     font-size: 14px;
     min-height: 0;
     margin-bottom: 15px;
@@ -2709,12 +2730,6 @@ h3 {
     height: 230px;
     width: 230px;
   }
-  .winner h2 {
-    font-size: 48px;
-  }
-  .winner h3 {
-    font-size: 17px;
-  }
   .reveal-button {
     font-size: 14px;
   }
@@ -2755,7 +2770,7 @@ h3 {
 .entry-text {
   font-size: 16px;
 }
-.category-body > p {
+.category-summary > p {
   font-size: 14px;
 }
 .modal-description,
@@ -2769,10 +2784,10 @@ h3 {
 .nav-item {
   font-size: 14px;
 }
-.category-title h3 {
+.category-summary > h3 {
   font-size: 17px;
 }
-.category-body > p {
+.category-summary > p {
   min-height: 76px;
 }
 .category-art .art-label {
@@ -2845,7 +2860,7 @@ h3 {
   .hero-art {
     width: 210px;
   }
-  .category-title h3 {
+  .category-summary > h3 {
     font-size: 16px;
   }
   .strip-steps {
@@ -2880,7 +2895,7 @@ h3 {
   .section-heading > .button {
     font-size: 12px;
   }
-  .category-body > p {
+  .category-summary > p {
     min-height: 76px;
   }
   .toolbar-tools {
@@ -2914,7 +2929,7 @@ h3 {
   .hero-copy > p {
     max-width: 340px;
   }
-  .category-body > p {
+  .category-summary > p {
     font-size: 14px;
   }
   .topbar .breadcrumbs {
@@ -2956,11 +2971,11 @@ h3 {
   .hero-copy {
     flex: 1;
   }
-  .category-body > p {
+  .category-summary > p {
     min-height: 0;
     font-size: 14px;
   }
-  .category-title h3 {
+  .category-summary > h3 {
     font-size: 18px;
   }
   .preview-banner {
@@ -3063,7 +3078,7 @@ h3 {
 .nav-item > span:not(.nav-count) {
   white-space: nowrap;
 }
-.category-body > p,
+.category-summary > p,
 .hero-copy > p,
 .section-heading > div > p:last-child {
   color: #786e82;
@@ -3074,7 +3089,7 @@ h3 {
 .card-entry-button {
   color: #82708f;
 }
-.category-title h3 {
+.category-summary > h3 {
   line-height: 1.5;
 }
 .page-footer {
@@ -3211,19 +3226,6 @@ h3 {
 .presentation-line {
   margin: 22px 0 10px;
 }
-.winner-reveal {
-  padding: 20px 0;
-}
-.winner h3 {
-  margin-top: 12px;
-  font-size: 18px;
-}
-.winner {
-  margin-bottom: 22px;
-}
-.winner-reveal > .eyebrow {
-  margin-bottom: 18px;
-}
 .presentation-trophy {
   margin-top: auto;
 }
@@ -3238,6 +3240,30 @@ h3 {
 }
 .presentation-line {
   flex-shrink: 0;
+}
+
+.presentation-content.has-media {
+  padding-top: 8px;
+}
+.presentation-content.has-media > h1 {
+  font-size: clamp(26px, 4vw, 44px);
+  line-height: 1.15;
+  margin-top: 4px;
+}
+.has-media .presentation-line {
+  margin: 10px 0 4px;
+}
+.has-media .winner-reveal {
+  padding: 5px 0;
+}
+.has-media .winner-place {
+  font-size: clamp(34px, 5vw, 64px);
+}
+.has-media .winner-vote-count {
+  margin: 2px 0 8px;
+}
+.has-media .winner-name {
+  font-size: clamp(23px, 3vw, 36px);
 }
 
 .presentation-actions {
@@ -3260,12 +3286,6 @@ h3 {
 .presentation-result > h2 {
   color: #ead5f4;
   font-weight: 500;
-}
-.winner-reveal[data-place="2"] .winner h2 {
-  color: #e3edfa;
-}
-.winner-reveal[data-place="3"] .winner h2 {
-  color: #f0ba99;
 }
 .winner blockquote {
   color: #eadcf1;
@@ -3981,5 +4001,107 @@ h3 {
   }
   .intro-header .button-row {
     gap: 14px;
+  }
+}
+
+.nomination-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 28px;
+}
+.nomination-overview h1 {
+  font-family: Georgia, serif;
+  font-size: clamp(30px, 4vw, 48px);
+  line-height: 1.15;
+  color: var(--ink);
+}
+.nomination-overview p {
+  max-width: 54ch;
+  margin-top: 8px;
+  color: #735e80;
+  line-height: 1.5;
+}
+.nomination-actions {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.nomination-overview + .ceremony-strip {
+  padding: 16px 0;
+  margin-top: 14px;
+}
+.nomination-overview + .ceremony-strip .strip-meta {
+  color: #735e80;
+}
+.nomination-overview + .ceremony-strip .strip-steps {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.nomination-overview
+  + .ceremony-strip
+  .strip-steps
+  > span:not(.step-connector) {
+  color: #735e80;
+}
+.nomination-overview + .ceremony-strip .strip-steps > .current {
+  background: #efe6f6;
+  border-radius: 20px;
+  padding: 6px 10px;
+}
+.nomination-overview ~ .categories-section {
+  margin-top: 20px;
+}
+.nomination-overview ~ .categories-section .section-heading h2 {
+  margin-top: 0;
+}
+.language-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  color: #675476;
+  border: 1px solid #e5daed;
+  background: #faf6fd;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.language-select > select {
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+  padding: 2px 0;
+}
+.language-select:focus-within {
+  outline: 2px solid #8b68a7;
+  outline-offset: 2px;
+}
+.presentation .language-select {
+  color: #f0dff8;
+  border-color: #9778b069;
+  background: #382747;
+  color-scheme: dark;
+}
+@media (max-width: 650px) {
+  .intro-header {
+    gap: 10px;
+  }
+  .intro-header .intro-header-actions {
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .intro-header-actions .account-intro {
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nomination-overview + .ceremony-strip .step-connector {
+    width: 12px;
+  }
+  .presentation-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 }

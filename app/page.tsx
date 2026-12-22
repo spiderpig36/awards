@@ -1,8 +1,13 @@
 import Awards from "./awards";
+import { LanguageProvider } from "./language";
 
 /** Renders the interactive ceremony application.
  * @returns Awards app.
  */
 export default function Home() {
-  return <Awards />;
+  return (
+    <LanguageProvider>
+      <Awards />
+    </LanguageProvider>
+  );
 }

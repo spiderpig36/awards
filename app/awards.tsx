@@ -5,6 +5,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -45,6 +46,7 @@ import {
   Link2,
 } from "lucide-react";
 import {
+  STARTERS,
   type AppState,
   type Asset,
   type Category,
@@ -55,6 +57,8 @@ import { ceremonyViews } from "@/lib/navigation";
 import { invitationQuery, selectionQuery } from "@/lib/invitations";
 import { createDrumroll, type Drumroll } from "@/lib/drumroll";
 import { CeremonyPresentation } from "./ceremony-presentation";
+import { LanguageSelect, useLanguage } from "./language";
+import { translate, translateError } from "@/lib/language";
 
 const FORMAT_ICONS = { image: ImageIcon, video: Film, text: Type };
 const COVER_ICONS = [Star, Quote, Zap, Camera, Flame, MessagesSquare];
@@ -121,6 +125,7 @@ function Modal({
   close: () => void;
   wide?: boolean;
 }) {
+  const { language, t } = useLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   const notice = useContext(ModalNoticeContext);
   const error = notice?.error ? notice.text : "";
@@ -157,7 +162,7 @@ function Modal({
           <button
             className="icon-button"
             onClick={close}
-            aria-label="Close dialog"
+            aria-label={t("Close dialog")}
           >
             <X size={20} />
           </button>
@@ -173,7 +178,11 @@ function Modal({
             ) : (
               <CheckCircle2 size={18} />
             )}
-            <span>{notice.text}</span>
+            <span>
+              {notice.error
+                ? translateError(language, notice.text)
+                : t(notice.text)}
+            </span>
           </div>
         )}
         {children}
@@ -243,18 +252,6 @@ function CategoryArt({ theme }: { theme: number }) {
     <div className={`category-art theme-${theme % 6}`} aria-hidden="true">
       <span className="art-orbit orbit-one" />
       <span className="art-orbit orbit-two" />
-      <span className="art-label">
-        {
-          [
-            "A LITTLE ICONIC",
-            "WORDS TO LIVE BY",
-            "EXPECT THE UNEXPECTED",
-            "THE GOOD STUFF",
-            "PURE, UNFILTERED",
-            "THE PEOPLE'S PERSON",
-          ][theme % 6]
-        }
-      </span>
       <div className="art-sticker">
         <Icon size={57} strokeWidth={1.5} />
       </div>
@@ -308,6 +305,7 @@ function ProviderMark({ provider }: { provider: "google" | "apple" }) {
  * @returns Interactive awards application.
  */
 export default function Awards() {
+  const { language, t } = useLanguage();
   const [data, setData] = useState<AppState>(INITIAL);
   const [loaded, setLoaded] = useState(false);
   const [view, setView] = useState("categories");
@@ -421,7 +419,22 @@ export default function Awards() {
     }
   }, [data.ceremony?.id, admin, phase]);
   const workspaceReady = Boolean(data.user && data.ceremony && data.joined);
-  const categories: Category[] = data.categories;
+  const categories = useMemo(() => {
+    if (language === "en") return data.categories;
+    return data.categories.map((category) => {
+      const starter = STARTERS.find(
+        ({ title, description }) =>
+          title === category.title && description === category.description,
+      );
+      return starter
+        ? {
+            ...category,
+            title: translate(language, starter.title),
+            description: translate(language, starter.description),
+          }
+        : category;
+    });
+  }, [data.categories, language]);
   useEffect(() => {
     if (!allowedViews.includes(view)) setView(allowedViews[0]);
   }, [admin, phase, view]);
@@ -448,7 +461,11 @@ export default function Awards() {
   const remaining = data.ceremony?.endsAt
     ? Math.max(0, data.ceremony.endsAt - now)
     : 0;
-  const countdown = `${Math.floor(remaining / 86400000)}d ${Math.floor(remaining / 3600000) % 24}h ${Math.floor(remaining / 60000) % 60}m`;
+  const countdown = t("{days}d {hours}h {minutes}m", {
+    days: Math.floor(remaining / 86400000),
+    hours: Math.floor(remaining / 3600000) % 24,
+    minutes: Math.floor(remaining / 60000) % 60,
+  });
   const entryCategory = selected
     ? categories.find((c) => c.id === selected.id)
     : undefined;
@@ -594,11 +611,12 @@ export default function Awards() {
       String(values.text ?? ""),
       files.map((f) => f.type),
     );
-    const missing = !String(values.title ?? "").trim()
-      ? "Give your nomination a title."
-      : !String(values.nominee ?? "").trim()
-        ? "Enter the nominee's name."
-        : null;
+    const missing =
+      entryKind !== "text" && !String(values.title ?? "").trim()
+        ? "Give your nomination a title."
+        : !String(values.nominee ?? "").trim()
+          ? "Enter the nominee's name."
+          : null;
     if (validation || missing) {
       setNotice({ text: validation ?? missing!, error: true });
       return;
@@ -703,14 +721,16 @@ export default function Awards() {
             {entry.nominee.slice(0, 1).toUpperCase()}
           </span>
           <div>
-            <h3>{entry.title}</h3>
+            {entry.title && <h3>{entry.title}</h3>}
             <p>
-              Nominee: <strong>{entry.nominee}</strong>
+              {t("Nominee") + " "}
+              <strong>{entry.nominee}</strong>
             </p>
           </div>
           {voted && (
             <span className="badge lilac">
-              <Check size={13} /> Your vote
+              <Check size={13} />
+              {" " + t("Your vote")}
             </span>
           )}
         </div>
@@ -746,8 +766,9 @@ export default function Awards() {
         )}
         <div className="entry-bottom">
           <span>
-            Submitted by {entry.author}
-            {entry.userId === data.user?.id && " · You"}
+            {t("Submitted by") + " "}
+            {entry.author}
+            {entry.userId === data.user?.id && t(" · You")}
           </span>
           {phase === "voting" && category?.included ? (
             <button
@@ -761,15 +782,16 @@ export default function Awards() {
               }
             >
               {voted ? <X size={15} /> : <Vote size={15} />}{" "}
-              {voted ? "Remove vote" : "Vote for this entry"}
+              {voted ? t("Remove vote") : t("Vote for this entry")}
             </button>
           ) : entry.votes !== undefined ? (
             <strong>
-              {entry.votes} {entry.votes === 1 ? "vote" : "votes"}
+              {entry.votes} {entry.votes === 1 ? t("vote") : t("votes")}
             </strong>
           ) : (
             <span className="private-label">
-              <LockKeyhole size={13} /> Private until voting
+              <LockKeyhole size={13} />
+              {" " + t("Private until voting")}
             </span>
           )}
         </div>
@@ -802,9 +824,8 @@ export default function Awards() {
             onLogin={() => launch("login")}
             onSignup={() => launch("signup")}
             onFind={() => launch("join-link")}
-            onCreate={() => launch("create-award")}
+            onAwards={() => setModal("awards")}
             onAccount={() => setModal("account")}
-            onSelect={selectAward}
             onJoin={joinAward}
           />
         ) : (
@@ -813,7 +834,7 @@ export default function Awards() {
               <a
                 className="wordmark"
                 href="/"
-                aria-label="Friendship Awards home"
+                aria-label={t("Friendship Awards home")}
               >
                 <Sparkles size={25} /> <span>Friendship Awards</span>
               </a>
@@ -823,28 +844,35 @@ export default function Awards() {
                 </div>
                 <div>
                   <strong>{data.ceremony?.name ?? "Friendship Awards"}</strong>
-                  <span>{new Date().getFullYear()} edition</span>
-                  {admin && <span>You organize this ceremony</span>}
+                  <span>
+                    {new Date().getFullYear()}
+                    {" " + t("edition")}
+                  </span>
+                  {admin && <span>{t("You organize this ceremony")}</span>}
                   <button
                     className="text-button"
                     onClick={() => setModal("awards")}
                   >
-                    Your ceremonies
+                    {t("Your awards")}
                   </button>
                 </div>
               </div>
-              <span className="nav-label">THE CEREMONY</span>
-              <nav aria-label="Main navigation">
+              <span className="nav-label">{t("THE CEREMONY")}</span>
+              <nav aria-label={t("Main navigation")}>
                 {[
                   {
                     id: "categories",
                     icon: LayoutGrid,
-                    label: "Nomination",
+                    label: t("Nomination"),
                     count: categories.length,
                   },
-                  { id: "entries", icon: ImageIcon, label: "My submissions" },
-                  { id: "voting", icon: Vote, label: "Voting" },
-                  { id: "ceremony", icon: Trophy, label: "The Ceremony" },
+                  {
+                    id: "entries",
+                    icon: ImageIcon,
+                    label: t("My submissions"),
+                  },
+                  { id: "voting", icon: Vote, label: t("Voting") },
+                  { id: "ceremony", icon: Trophy, label: t("The Ceremony") },
                 ]
                   .filter((item) => allowedViews.includes(item.id))
                   .map(({ id, icon: Icon, label, count }) => (
@@ -869,7 +897,7 @@ export default function Awards() {
               {admin && (
                 <>
                   <span className="nav-label admin-label">
-                    BEHIND THE SCENES
+                    {t("BEHIND THE SCENES")}
                   </span>
                   <button
                     className={`nav-item ${view === "admin" ? "active" : ""}`}
@@ -879,21 +907,14 @@ export default function Awards() {
                     }}
                   >
                     <Settings2 size={19} />
-                    <span>Settings</span>
+                    <span>{t("Settings")}</span>
                   </button>
                 </>
               )}
-              <button
-                className="nav-item create-award-link"
-                onClick={() => launch("create-award")}
-              >
-                <Plus size={18} />
-                <span>Create an award</span>
-              </button>
               <div className="sidebar-bottom">
                 <button className="nav-item" onClick={() => setModal("help")}>
                   <CircleHelp size={19} />
-                  <span>How it works</span>
+                  <span>{t("How it works")}</span>
                 </button>
                 {data.user ? (
                   <button
@@ -914,7 +935,7 @@ export default function Awards() {
                     disabled={!loaded || !!loadError}
                     onClick={() => launch("login")}
                   >
-                    Join Friendship Awards
+                    {t("Join Friendship Awards")}
                   </button>
                 )}
               </div>
@@ -924,7 +945,7 @@ export default function Awards() {
                 <div className="breadcrumbs">
                   <button
                     className="icon-button mobile-menu"
-                    aria-label="Toggle navigation"
+                    aria-label={t("Toggle navigation")}
                     onClick={() => setMobile(!mobile)}
                   >
                     <Menu size={21} />
@@ -932,7 +953,7 @@ export default function Awards() {
                   <span>Friendship Awards</span>
                   <span className="breadcrumb-slash">/</span>
                   <strong>
-                    {
+                    {t(
                       (
                         {
                           categories: "Nomination",
@@ -941,25 +962,16 @@ export default function Awards() {
                           ceremony: "The Ceremony",
                           admin: "Settings",
                         } as Record<string, string>
-                      )[view]
-                    }
+                      )[view] ?? "Nomination",
+                    )}
                   </strong>
                 </div>
                 <div className="topbar-right">
-                  <span className="made-for">
-                    Made for your kind of people.
-                  </span>
-                  <button
-                    className="icon-button"
-                    aria-label="How it works"
-                    onClick={() => setModal("help")}
-                  >
-                    <CircleHelp size={19} />
-                  </button>
+                  <LanguageSelect disabled={!loaded} />
                   {data.user ? (
                     <button
                       className="avatar"
-                      aria-label="Your account"
+                      aria-label={t("Your account")}
                       onClick={() => setModal("account")}
                     >
                       {data.user.name.slice(0, 1).toUpperCase()}
@@ -970,7 +982,7 @@ export default function Awards() {
                       disabled={!loaded || !!loadError}
                       onClick={() => launch("login")}
                     >
-                      Sign in
+                      {t("Sign in")}
                     </button>
                   )}
                 </div>
@@ -978,121 +990,72 @@ export default function Awards() {
               <main className="main-content">
                 {loadError && (
                   <div className="error-panel" role="alert">
-                    <strong>We couldn't load the ceremony.</strong>
-                    <p>{loadError}</p>
+                    <strong>{t("We couldn't load the ceremony.")}</strong>
+                    <p>{translateError(language, loadError)}</p>
                     <button
                       className="button primary"
                       onClick={() =>
                         refresh().catch((e) => setLoadError(e.message))
                       }
                     >
-                      Try again
+                      {t("Try again")}
                     </button>
                   </div>
                 )}
                 {view === "categories" && (
                   <>
-                    <section className="hero">
-                      <div className="hero-copy">
-                        <span
-                          className={`badge phase-badge ${open ? "green" : "lilac"}`}
-                        >
-                          {open ? (
-                            <>
-                              <span className="status-dot" /> Nominations are
-                              open
-                            </>
-                          ) : phase === "voting" ? (
-                            <>
-                              <Vote size={14} /> The votes are coming in
-                            </>
-                          ) : (
-                            <>
-                              <Trophy size={14} /> It's almost showtime
-                            </>
-                          )}
-                        </span>
-                        <h1>
-                          Some moments
-                          <br />
-                          deserve <em>an award.</em>
-                        </h1>
+                    <section className="nomination-overview">
+                      <div>
+                        <h1>{t("Nomination")}</h1>
                         <p>
-                          The iconic. The unexpected. The “you had to be there.”
-                          <br className="desktop-break" /> Let's give your best
-                          memories their moment.
+                          {t(
+                            "Choose a category and nominate a moment, or add a category for the group.",
+                          )}
                         </p>
+                      </div>
+                      <div className="button-row nomination-actions">
                         <button
                           className="button primary"
                           disabled={!loaded || !!loadError || !open}
                           onClick={() => launch("entry")}
                         >
-                          <Plus size={17} /> Nominate a moment
+                          <Plus size={17} />
+                          {" " + t("Nominate a moment")}
                         </button>
-                      </div>
-                      <div className="hero-art">
-                        <span className="hero-handwritten">
-                          a night for the legends
-                        </span>
-                        <div className="hero-ticket">
-                          <div className="ticket-top">
-                            <span>FRIENDSHIP AWARDS</span>
-                            <Sparkles size={17} />
-                          </div>
-                          <TrophyArt className="hero-trophy" />
-                          <div className="ticket-bottom">
-                            <span>THE MEMORIES ARE REAL.</span>
-                            <strong>The awards are personal.</strong>
-                          </div>
-                        </div>
-                        <span className="hero-star star-one">✳</span>
-                        <span className="hero-star star-two">✧</span>
-                        <span className="hero-art-caption">
-                          YOU KNOW WHO DESERVES THIS.
-                        </span>
+                        <button
+                          className="button secondary"
+                          disabled={!loaded || !!loadError || !open}
+                          onClick={() => {
+                            setCategoryType("text");
+                            setTheme(0);
+                            launch("category");
+                          }}
+                        >
+                          <Plus size={17} />
+                          {" " + t("Add a category")}
+                        </button>
                       </div>
                     </section>
                     <div className="ceremony-strip">
                       <div className="strip-steps">
-                        <span className={open ? "current" : "complete"}>
-                          {!open ? (
-                            <CheckCircle2 size={16} />
-                          ) : (
-                            <span className="step-dot" />
-                          )}{" "}
-                          Nominate
+                        <span className="current" aria-current="step">
+                          <span className="step-dot" />
+                          {" " + t("Nomination")}
                         </span>
                         <span className="step-connector" />
-                        <span
-                          className={
-                            phase === "voting"
-                              ? "current"
-                              : phase === "closed"
-                                ? "complete"
-                                : ""
-                          }
-                        >
-                          <Vote size={16} /> Vote
+                        <span>
+                          <Vote size={16} />
+                          {" " + t("Voting")}
                         </span>
                         <span className="step-connector" />
-                        <span className={phase === "closed" ? "current" : ""}>
-                          <Trophy size={16} /> Celebrate
+                        <span>
+                          <Trophy size={16} />
+                          {" " + t("The Ceremony")}
                         </span>
                       </div>
                       <div className="strip-meta">
-                        {phase === "voting" ? (
-                          <>
-                            <Clock3 size={15} />
-                            <strong>{countdown}</strong> left to vote
-                          </>
-                        ) : (
-                          <>
-                            <Users size={15} />
-                            <strong>{data.stats.members}</strong> people ·{" "}
-                            <strong>{data.stats.entries}</strong> moments
-                            nominated
-                          </>
-                        )}
+                        <Clock3 size={15} />
+                        {" " + t("Voting comes next")}
                       </div>
                     </div>
                   </>
@@ -1102,47 +1065,36 @@ export default function Awards() {
                   <section className="categories-section">
                     <div className="section-heading">
                       <div>
-                        <p className="eyebrow">
-                          {view === "voting"
-                            ? "YOUR VOICE, YOUR WINNERS"
-                            : "THE LINEUP"}
-                        </p>
+                        {view === "voting" && (
+                          <p className="eyebrow">
+                            {t("YOUR VOICE, YOUR WINNERS")}
+                          </p>
+                        )}
                         <h2>
                           {view === "voting"
-                            ? "Cast a little recognition."
-                            : "Every legend needs a category."}
+                            ? t("Cast a little recognition.")
+                            : t("Categories")}
                         </h2>
-                        <p>
-                          {view === "voting"
-                            ? "Each category shows how many votes you have left. You can change your picks until the deadline."
-                            : "Find your favorite, show it some love, or dream up a new one."}
-                        </p>
+                        {view === "voting" && (
+                          <p>
+                            {t(
+                              "Each category shows how many votes you have left. You can change your picks until the deadline.",
+                            )}
+                          </p>
+                        )}
                       </div>
-                      {open && (
-                        <button
-                          className="button secondary"
-                          disabled={!loaded || !!loadError}
-                          onClick={() => {
-                            setCategoryType("text");
-                            setTheme(0);
-                            launch("category");
-                          }}
-                        >
-                          <Plus size={17} /> Propose a category
-                        </button>
-                      )}
                     </div>
                     <div className="category-toolbar">
                       <div
                         className="tabs"
                         role="group"
-                        aria-label="Category filter"
+                        aria-label={t("Category filter")}
                       >
                         {[
-                          { id: "all", label: "All categories" },
-                          { id: "popular", label: "Most loved" },
+                          { id: "all", label: t("All categories") },
+                          { id: "popular", label: t("Most loved") },
                           ...(data.user
-                            ? [{ id: "mine", label: "By you" }]
+                            ? [{ id: "mine", label: t("By you") }]
                             : []),
                         ].map((tab) => (
                           <button
@@ -1165,20 +1117,20 @@ export default function Awards() {
                         <label className="search">
                           <Search size={16} />
                           <input
-                            aria-label="Search categories"
-                            placeholder="Find a category…"
+                            aria-label={t("Search categories")}
+                            placeholder={t("Find a category…")}
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                           />
                         </label>
                         <div className="select-wrap">
                           <select
-                            aria-label="Sort categories"
+                            aria-label={t("Sort categories")}
                             value={sort}
                             onChange={(e) => setSort(e.target.value)}
                           >
-                            <option value="newest">Date added</option>
-                            <option value="popular">Most upvotes</option>
+                            <option value="newest">{t("Date added")}</option>
+                            <option value="popular">{t("Most upvotes")}</option>
                           </select>
                           <ChevronDown size={14} />
                         </div>
@@ -1186,8 +1138,8 @@ export default function Awards() {
                     </div>
                     {!loaded ? (
                       <div className="loading">
-                        <LoaderCircle className="spin" /> Getting the party
-                        ready…
+                        <LoaderCircle className="spin" />
+                        {" " + t("Getting the party ready…")}
                       </div>
                     ) : visibleCategories.length ? (
                       <div className="category-grid">
@@ -1195,35 +1147,37 @@ export default function Awards() {
                           <article className="category-card" key={category.id}>
                             <button
                               className="cover-button"
-                              aria-label={`Explore ${category.title}`}
-                              onClick={() => {
-                                setSelected(category);
-                                setModal("detail");
-                              }}
+                              aria-label={t("Explore {category}", {
+                                category: category.title,
+                              })}
+                              onClick={() => launch("detail", category)}
                             >
                               <CategoryArt theme={category.theme} />
 
                               {phase === "voting" &&
                                 category.included === 1 && (
                                   <span className="starter-tag voted-tag">
-                                    {category.voteLimit -
-                                      (data.votes[category.id]?.length ??
-                                        0)}{" "}
-                                    of {category.voteLimit} votes left
+                                    {t("{remaining} of {total} votes left", {
+                                      remaining:
+                                        category.voteLimit -
+                                        (data.votes[category.id]?.length ?? 0),
+                                      total: category.voteLimit,
+                                    })}
                                   </span>
                                 )}
                             </button>
                             <div className="category-body">
-                              <button
-                                className="category-title"
-                                onClick={() => {
-                                  setSelected(category);
-                                  setModal("detail");
-                                }}
-                              >
-                                <h3>{category.title}</h3>
-                              </button>
-                              <p>{category.description}</p>
+                              <div className="category-summary">
+                                <h3>
+                                  <button
+                                    className="category-title"
+                                    onClick={() => launch("detail", category)}
+                                  >
+                                    {category.title}
+                                  </button>
+                                </h3>
+                                <p>{category.description}</p>
+                              </div>
                               <div className="category-formats">
                                 {category.types.map((type) => {
                                   const Icon =
@@ -1233,7 +1187,7 @@ export default function Awards() {
                                   return (
                                     <span key={type}>
                                       <Icon size={13} />
-                                      {type}
+                                      {t(type)}
                                     </span>
                                   );
                                 })}
@@ -1241,7 +1195,12 @@ export default function Awards() {
                               <div className="category-bottom">
                                 <button
                                   className={`upvote ${category.upvoted ? "upvoted" : ""}`}
-                                  aria-label={`${category.upvoted ? "Remove upvote from" : "Upvote"} ${category.title}`}
+                                  aria-label={t(
+                                    category.upvoted
+                                      ? "Remove upvote from {category}"
+                                      : "Upvote {category}",
+                                    { category: category.title },
+                                  )}
                                   aria-pressed={category.upvoted}
                                   disabled={busy || !open}
                                   onClick={() => {
@@ -1258,20 +1217,19 @@ export default function Awards() {
                                   <ChevronUp size={17} />
                                   {category.upvotes}
                                   <span>
-                                    love{category.upvotes === 1 ? "" : "s"}
+                                    {t(
+                                      category.upvotes === 1 ? "like" : "likes",
+                                    )}
                                   </span>
                                 </button>
                                 <button
                                   className="card-entry-button"
-                                  onClick={() => {
-                                    setSelected(category);
-                                    setModal("detail");
-                                  }}
+                                  onClick={() => launch("detail", category)}
                                 >
                                   {category.entryCount}{" "}
                                   {category.entryCount === 1
-                                    ? "entry"
-                                    : "entries"}
+                                    ? t("entry")
+                                    : t("entries")}
                                   <span className="tiny-chevron">
                                     <ChevronRight size={14} />
                                   </span>
@@ -1285,12 +1243,16 @@ export default function Awards() {
                       <Empty
                         icon={<Search />}
                         title={
-                          search ? "No categories found" : "The stage is yours"
+                          search
+                            ? t("No categories found")
+                            : t("The stage is yours")
                         }
                         description={
                           search
-                            ? "Try another name or clear your filters."
-                            : "Every great ceremony starts with one good idea. Propose the first category."
+                            ? t("Try another name or clear your filters.")
+                            : t(
+                                "Every great ceremony starts with one good idea. Propose the first category.",
+                              )
                         }
                         action={
                           open ? (
@@ -1298,7 +1260,8 @@ export default function Awards() {
                               className="button primary"
                               onClick={() => launch("category")}
                             >
-                              <Plus size={16} /> Propose a category
+                              <Plus size={16} />
+                              {" " + t("Propose a category")}
                             </button>
                           ) : undefined
                         }
@@ -1309,16 +1272,19 @@ export default function Awards() {
                 {view === "entries" && (
                   <>
                     <PageHeading
-                      eyebrow="YOUR LITTLE HALL OF FAME"
-                      title="The moments you put forward."
-                      description="Your nominations live here. Everyone gets to see the full lineup when voting opens."
+                      eyebrow={t("YOUR LITTLE HALL OF FAME")}
+                      title={t("The moments you put forward.")}
+                      description={t(
+                        "Your nominations live here. Everyone gets to see the full lineup when voting opens.",
+                      )}
                       action={
                         open ? (
                           <button
                             className="button primary"
                             onClick={() => launch("entry")}
                           >
-                            <Plus size={17} /> Submit an entry
+                            <Plus size={17} />
+                            {" " + t("Submit an entry")}
                           </button>
                         ) : undefined
                       }
@@ -1344,15 +1310,17 @@ export default function Awards() {
                     ) : (
                       <Empty
                         icon={<ImageIcon />}
-                        title="Your next “remember when?” starts here."
-                        description="Nominate an unforgettable photo, a legendary video, or a quote the group will never let go."
+                        title={t("Your next “remember when?” starts here.")}
+                        description={t(
+                          "Nominate an unforgettable photo, a legendary video, or a quote the group will never let go.",
+                        )}
                         action={
                           open ? (
                             <button
                               className="button primary"
                               onClick={() => launch("entry")}
                             >
-                              Nominate a moment
+                              {t("Nominate a moment")}
                             </button>
                           ) : undefined
                         }
@@ -1363,29 +1331,37 @@ export default function Awards() {
                 {view === "voting" && phase !== "voting" && (
                   <>
                     <PageHeading
-                      eyebrow="THE PEOPLE HAVE A SAY"
+                      eyebrow={t("THE PEOPLE HAVE A SAY")}
                       title={
                         phase === "closed"
-                          ? "The votes are in."
-                          : "Good things are worth the wait."
+                          ? t("The votes are in.")
+                          : t("Good things are worth the wait.")
                       }
                       description={
                         phase === "closed"
-                          ? "Voting is now closed. The next stop is the ceremony."
-                          : "Once nominations close, your host will choose the categories and open the voting room."
+                          ? t(
+                              "Voting is now closed. The next stop is the ceremony.",
+                            )
+                          : t(
+                              "Once nominations close, your host will choose the categories and open the voting room.",
+                            )
                       }
                     />
                     <Empty
                       icon={phase === "closed" ? <CheckCircle2 /> : <Vote />}
                       title={
                         phase === "closed"
-                          ? "Every vote counts. Yours included."
-                          : "The voting room is getting ready."
+                          ? t("Every vote counts. Yours included.")
+                          : t("The voting room is getting ready.")
                       }
                       description={
                         phase === "closed"
-                          ? "Grab your friends and get ready to celebrate your winners."
-                          : "For now, keep the nominations coming and upvote the categories you want to see."
+                          ? t(
+                              "Grab your friends and get ready to celebrate your winners.",
+                            )
+                          : t(
+                              "For now, keep the nominations coming and upvote the categories you want to see.",
+                            )
                       }
                       action={
                         <button
@@ -1397,8 +1373,8 @@ export default function Awards() {
                           }
                         >
                           {phase === "closed"
-                            ? "Go to the ceremony"
-                            : "Explore categories"}
+                            ? t("Go to the ceremony")
+                            : t("Explore categories")}
                         </button>
                       }
                     />
@@ -1407,29 +1383,36 @@ export default function Awards() {
                 {view === "ceremony" && (
                   <>
                     <PageHeading
-                      eyebrow="THE MOMENT YOU'VE BEEN WAITING FOR"
-                      title="A little glamour. A lot of lore."
-                      description="Gather your people. Put it on the big screen. Give the legends their flowers."
+                      eyebrow={t("THE MOMENT YOU'VE BEEN WAITING FOR")}
+                      title={t("A little glamour. A lot of lore.")}
+                      description={t(
+                        "Gather your people. Put it on the big screen. Give the legends their flowers.",
+                      )}
                     />
                     {phase === "closed" &&
                     (admin || data.ceremony?.revealed) ? (
                       <div className="ceremony-ready">
                         <TrophyArt />
-                        <h2>Your winners are ready for their close-up.</h2>
+                        <h2>
+                          {t("Your winners are ready for their close-up.")}
+                        </h2>
                         <p>
-                          {ballotCategories.length} awards. {data.stats.votes}{" "}
-                          votes. One unforgettable group.
+                          {ballotCategories.length}
+                          {" " + t("awards.") + " "}
+                          {data.stats.votes}{" "}
+                          {t("votes. One unforgettable group.")}
                         </p>
                         <button
                           className="button primary"
                           disabled={busy}
                           onClick={startPresentation}
                         >
-                          <Play size={17} /> Start the presentation
+                          <Play size={17} />
+                          {" " + t("Start the presentation")}
                         </button>
                         {admin && !data.ceremony?.revealed && (
                           <div className="publish-results">
-                            <p>Only you can see the results so far.</p>
+                            <p>{t("Only you can see the results so far.")}</p>
                             <button
                               className="text-button"
                               disabled={busy}
@@ -1440,7 +1423,7 @@ export default function Awards() {
                                 )
                               }
                             >
-                              Share winners with everyone
+                              {t("Share winners with everyone")}
                             </button>
                           </div>
                         )}
@@ -1450,13 +1433,19 @@ export default function Awards() {
                         icon={<Trophy />}
                         title={
                           phase === "closed"
-                            ? "Your host is putting on the finishing touches."
-                            : "The best is yet to come."
+                            ? t(
+                                "Your host is putting on the finishing touches.",
+                              )
+                            : t("The best is yet to come.")
                         }
                         description={
                           phase === "closed"
-                            ? "Winners will appear here as soon as the host shares the results."
-                            : "When voting wraps up, this becomes your very own awards stage. Cue the applause."
+                            ? t(
+                                "Winners will appear here as soon as the host shares the results.",
+                              )
+                            : t(
+                                "When voting wraps up, this becomes your very own awards stage. Cue the applause.",
+                              )
                         }
                       />
                     )}
@@ -1465,17 +1454,20 @@ export default function Awards() {
                 {view === "admin" && admin && (
                   <>
                     <PageHeading
-                      eyebrow="YOU'RE RUNNING THE SHOW"
-                      title="A great night starts here."
-                      description="Choose what makes the ballot, set the deadline, and let the group decide."
+                      eyebrow={t("YOU'RE RUNNING THE SHOW")}
+                      title={t("A great night starts here.")}
+                      description={t(
+                        "Choose what makes the ballot, set the deadline, and let the group decide.",
+                      )}
                     />
                     <section className="admin-panel invite-settings">
                       <div className="section-heading">
                         <div>
-                          <h2>Invite your friends</h2>
+                          <h2>{t("Invite your friends")}</h2>
                           <p>
-                            Share a link so friends can create an account or
-                            sign in and join this ceremony.
+                            {t(
+                              "Share a link so friends can create an account or sign in and join this ceremony.",
+                            )}
                           </p>
                         </div>
                         <button
@@ -1492,14 +1484,14 @@ export default function Awards() {
                         >
                           <Link2 size={16} />
                           {inviteUrl
-                            ? "Create another link"
-                            : "Create invitation link"}
+                            ? t("Create another link")
+                            : t("Create invitation link")}
                         </button>
                       </div>
                       {inviteUrl && (
                         <div className="invite-link-controls">
                           <label className="field">
-                            Invitation link
+                            {t("Invitation link")}
                             <input
                               readOnly
                               value={inviteUrl}
@@ -1518,13 +1510,13 @@ export default function Awards() {
                               }
                             >
                               <Link2 size={16} />
-                              Copy invitation link
+                              {t("Copy invitation link")}
                             </button>
                             <a
                               className="button secondary"
-                              href={`mailto:?subject=${encodeURIComponent(`Join ${data.ceremony?.name}`)}&body=${encodeURIComponent(`Join me at ${data.ceremony?.name}! Create an account or sign in using this invitation: ${inviteUrl}`)}`}
+                              href={`mailto:?subject=${encodeURIComponent(t("Join {award}", { award: data.ceremony?.name ?? "Friendship Awards" }))}&body=${encodeURIComponent(t("Join me at {award}! Create an account or sign in using this invitation: {link}", { award: data.ceremony?.name ?? "Friendship Awards", link: inviteUrl }))}`}
                             >
-                              Email invitation
+                              {t("Email invitation")}
                             </a>
                           </div>
                         </div>
@@ -1534,17 +1526,17 @@ export default function Awards() {
                       <div>
                         <Users />
                         <strong>{data.stats.members}</strong>
-                        <span>People in the party</span>
+                        <span>{t("People in the party")}</span>
                       </div>
                       <div>
                         <ImageIcon />
                         <strong>{data.stats.entries}</strong>
-                        <span>Moments submitted</span>
+                        <span>{t("Moments submitted")}</span>
                       </div>
                       <div>
                         <Vote />
                         <strong>{data.stats.votes}</strong>
-                        <span>Votes cast</span>
+                        <span>{t("Votes cast")}</span>
                       </div>
                     </div>
                     {open ? (
@@ -1574,11 +1566,11 @@ export default function Awards() {
                             setView("voting");
                         }}
                       >
-                        <h2>Build your ballot</h2>
+                        <h2>{t("Build your ballot")}</h2>
                         <p>
-                          Select categories with entries and set how many picks
-                          each person can make in each category. Starting voting
-                          closes nominations and locks these limits.
+                          {t(
+                            "Select categories with entries and set how many picks each person can make in each category. Starting voting closes nominations and locks these limits.",
+                          )}
                         </p>
                         <div className="admin-category-list">
                           {categories.map((c) => (
@@ -1605,18 +1597,24 @@ export default function Awards() {
                                 <span>
                                   <strong>{c.title}</strong>
                                   <small>
-                                    {c.entryCount} entries · {c.upvotes} upvotes
-                                    {!c.entryCount && " · Needs an entry"}
+                                    {c.entryCount}
+                                    {" " + t("entries ·") + " "}
+                                    {c.upvotes}
+                                    {" " + t("upvotes")}
+                                    {!c.entryCount && t(" · Needs an entry")}
                                   </small>
                                 </span>
                               </label>
                               {c.entryCount > 0 && (
                                 <label className="field admin-vote-limit">
-                                  Votes per person
+                                  {t("Votes per person")}
                                   <input
                                     type="number"
                                     name={`voteLimit:${c.id}`}
-                                    aria-label={`Votes per person for ${c.title}`}
+                                    aria-label={t(
+                                      "Votes per person for {category}",
+                                      { category: c.title },
+                                    )}
                                     min={1}
                                     max={c.entryCount}
                                     step={1}
@@ -1629,18 +1627,15 @@ export default function Awards() {
                               <button
                                 type="button"
                                 className="text-button"
-                                onClick={() => {
-                                  setSelected(c);
-                                  setModal("detail");
-                                }}
+                                onClick={() => launch("detail", c)}
                               >
-                                Review
+                                {t("Review")}
                               </button>
                             </div>
                           ))}
                         </div>
                         <label className="field">
-                          Voting closes at
+                          {t("Voting closes at")}
                           <input
                             type="datetime-local"
                             name="endsAt"
@@ -1649,21 +1644,24 @@ export default function Awards() {
                             defaultValue={localDate(now + 7 * 86400000)}
                           />
                           <span className="field-hint">
-                            Your local time (
-                            {Intl.DateTimeFormat().resolvedOptions().timeZone}).
-                            Voting closes automatically.
+                            {t("Your local time (")}
+                            {Intl.DateTimeFormat().resolvedOptions().timeZone}
+                            {t("). Voting closes automatically.")}
                           </span>
                         </label>
                         <div className="admin-submit">
-                          <span>{adminIds.length} categories selected</span>
+                          <span>
+                            {adminIds.length}
+                            {" " + t("categories selected")}
+                          </span>
                           <button
                             className="button primary"
                             disabled={busy || !adminIds.length}
                           >
                             <Vote size={17} />
                             {busy
-                              ? "Opening voting…"
-                              : "Close nominations & start voting"}
+                              ? t("Opening voting…")
+                              : t("Close nominations & start voting")}
                           </button>
                         </div>
                       </form>
@@ -1671,25 +1669,32 @@ export default function Awards() {
                       <div className="admin-panel">
                         <span className="badge lilac">
                           {phase === "voting"
-                            ? "Voting is live"
-                            : "Voting has closed"}
+                            ? t("Voting is live")
+                            : t("Voting has closed")}
                         </span>
                         <h2>
                           {phase === "voting"
-                            ? "The group is having its say."
-                            : "You're ready for the grand finale."}
+                            ? t("The group is having its say.")
+                            : t("You're ready for the grand finale.")}
                         </h2>
                         <p>
                           {phase === "voting"
-                            ? `Voting ends ${new Date(data.ceremony!.endsAt!).toLocaleString()}. ${countdown} remaining.`
-                            : "Present the winners privately, or share the results so everyone can enjoy the presentation."}
+                            ? t("Voting ends {date}. {time} remaining.", {
+                                date: new Date(
+                                  data.ceremony!.endsAt!,
+                                ).toLocaleString(language),
+                                time: countdown,
+                              })
+                            : t(
+                                "Present the winners privately, or share the results so everyone can enjoy the presentation.",
+                              )}
                         </p>
                         {phase === "voting" ? (
                           <button
                             className="button secondary"
                             onClick={() => setModal("close-voting")}
                           >
-                            End voting early
+                            {t("End voting early")}
                           </button>
                         ) : (
                           <div className="button-row">
@@ -1698,7 +1703,8 @@ export default function Awards() {
                               disabled={busy}
                               onClick={startPresentation}
                             >
-                              <Play size={16} /> Present winners
+                              <Play size={16} />
+                              {" " + t("Present winners")}
                             </button>
                             {!data.ceremony?.revealed && (
                               <button
@@ -1710,7 +1716,7 @@ export default function Awards() {
                                   )
                                 }
                               >
-                                Share results with everyone
+                                {t("Share results with everyone")}
                               </button>
                             )}
                           </div>
@@ -1720,7 +1726,9 @@ export default function Awards() {
                   </>
                 )}
                 <footer className="page-footer">
-                  <span>Big moments. Small trophies. Lasting memories.</span>
+                  <span>
+                    {t("Big moments. Small trophies. Lasting memories.")}
+                  </span>
                   <span>
                     FRIENDSHIP AWARDS <Sparkles size={13} />
                   </span>
@@ -1739,10 +1747,14 @@ export default function Awards() {
             ) : (
               <CheckCircle2 size={19} />
             )}
-            <span>{notice.text}</span>
+            <span>
+              {notice.error
+                ? translateError(language, notice.text)
+                : t(notice.text)}
+            </span>
             <button
               className="icon-button"
-              aria-label="Dismiss notification"
+              aria-label={t("Dismiss notification")}
               onClick={() => setNotice(null)}
             >
               <X size={17} />
@@ -1751,16 +1763,17 @@ export default function Awards() {
         )}
         {modal === "create-award" && data.user && (
           <Modal
-            title="Create your Friendship Awards."
+            title={t("Create your Friendship Awards.")}
             close={() => !busy && setModal("")}
           >
             <p className="modal-description">
-              A new group, a new occasion, or another year of memories. You'll
-              be the admin of this ceremony.
+              {t(
+                "A new group, a new occasion, or another year of memories. You'll be the admin of this ceremony.",
+              )}
             </p>
             <form className="stack-form" onSubmit={submitAward}>
               <label className="field">
-                Ceremony name
+                {t("Ceremony name")}
                 <input
                   name="ceremonyName"
                   defaultValue="Friendship Awards"
@@ -1770,53 +1783,58 @@ export default function Awards() {
               </label>
               <label className="checkbox-label">
                 <input type="checkbox" name="starters" defaultChecked />
-                <span>Start with six suggested categories</span>
+                <span>{t("Start with six suggested categories")}</span>
               </label>
               <button className="button primary full" disabled={busy}>
                 <Plus size={17} />
-                {busy ? "Creating…" : "Create award"}
+                {busy ? t("Creating…") : t("Create award")}
               </button>
             </form>
           </Modal>
         )}
-        {modal === "awards" && (
-          <Modal title="Your Friendship Awards." close={() => setModal("")}>
+        {modal === "awards" && data.user && (
+          <Modal title={t("Your awards")} close={() => setModal("")}>
             <button
               className="button primary full"
               onClick={() => launch("join-link")}
             >
               <Users size={16} />
-              Join a ceremony
+              {t("Join an Award")}
             </button>
             <AwardList ceremonies={data.ceremonies} select={selectAward} />
             <button
-              className="button primary full"
+              className="button secondary full"
               onClick={() => launch("create-award")}
             >
               <Plus size={16} />
-              Create an award
+              {t("Create an award")}
             </button>
           </Modal>
         )}
         {modal === "join-link" && (
-          <Modal title="Join your friends." close={() => !busy && setModal("")}>
+          <Modal
+            title={t("Join your friends.")}
+            close={() => !busy && setModal("")}
+          >
             <p className="modal-description">
-              Paste the invitation link your friend shared with you.
+              {t("Paste the invitation link your friend shared with you.")}
             </p>
             <form className="stack-form" onSubmit={submitJoinLink}>
               <label className="field">
-                Invitation link
+                {t("Invitation link")}
                 <input
                   name="invitation"
                   type="text"
-                  placeholder="Paste your Friendship Awards invitation"
+                  placeholder={t("Paste your Friendship Awards invitation")}
                   required
                   autoComplete="off"
                 />
               </label>
               <button className="button primary full" disabled={busy}>
                 <Users size={17} />
-                {busy ? "Opening invitation…" : "Continue to the ceremony"}
+                {busy
+                  ? t("Opening invitation…")
+                  : t("Continue to the ceremony")}
               </button>
             </form>
           </Modal>
@@ -1826,45 +1844,51 @@ export default function Awards() {
             title={
               modal === "signup"
                 ? data.invitation
-                  ? `Join ${data.invitation.name}.`
-                  : "Create your account."
-                : "Welcome back."
+                  ? t("Join {award}", { award: data.invitation.name })
+                  : t("Create your account.")
+                : t("Welcome back.")
             }
             close={() => !busy && setModal("")}
           >
             <p className="modal-description">
               {data.invitation
                 ? modal === "signup"
-                  ? "Create an account to accept your invitation and join your friends."
-                  : "Sign in to accept your invitation and join the ceremony."
-                : "Sign in or create an account to join your friends' ceremonies."}
+                  ? t(
+                      "Create an account to accept your invitation and join your friends.",
+                    )
+                  : t(
+                      "Sign in to accept your invitation and join the ceremony.",
+                    )
+                : t(
+                    "Sign in or create an account to join your friends' ceremonies.",
+                  )}
             </p>
             <form className="stack-form" onSubmit={submitAuth}>
               {modal === "signup" && (
                 <label className="field">
-                  Your name
+                  {t("Your name")}
                   <input
                     name="name"
                     required
                     maxLength={80}
                     autoComplete="name"
-                    placeholder="What does the group call you?"
+                    placeholder={t("What does the group call you?")}
                   />
                 </label>
               )}
               <label className="field">
-                Email address
+                {t("Email address")}
                 <input
                   name="email"
                   type="email"
                   required
                   maxLength={254}
                   autoComplete="email"
-                  placeholder="you@example.com"
+                  placeholder={t("you@example.com")}
                 />
               </label>
               <label className="field">
-                Password
+                {t("Password")}
                 <input
                   name="password"
                   type="password"
@@ -1876,8 +1900,8 @@ export default function Awards() {
                   }
                   placeholder={
                     modal === "signup"
-                      ? "At least 10 characters"
-                      : "Your password"
+                      ? t("At least 10 characters")
+                      : t("Your password")
                   }
                 />
               </label>
@@ -1885,23 +1909,23 @@ export default function Awards() {
                 {busy ? (
                   <>
                     <LoaderCircle className="spin" size={17} />
-                    One moment…
+                    {t("One moment…")}
                   </>
                 ) : modal === "signup" ? (
                   data.invitation ? (
-                    "Create account & join ceremony"
+                    t("Create account & join ceremony")
                   ) : (
-                    "Create my account"
+                    t("Create my account")
                   )
                 ) : data.invitation ? (
-                  "Sign in & join ceremony"
+                  t("Sign in & join ceremony")
                 ) : (
-                  "Sign in"
+                  t("Sign in")
                 )}
               </button>
             </form>
             <div className="or-divider">
-              <span>or keep it simple</span>
+              <span>{t("or keep it simple")}</span>
             </div>
             <div className="provider-buttons">
               {(["google", "apple"] as const).map((provider) => (
@@ -1917,53 +1941,56 @@ export default function Awards() {
                   key={provider}
                 >
                   <ProviderMark provider={provider} />
-                  Continue with {provider === "google" ? "Google" : "Apple"}
+                  {t("Continue with") + " "}
+                  {provider === "google" ? t("Google") : t("Apple")}
                   {!data.providers[provider] && (
-                    <small>Not connected yet</small>
+                    <small>{t("Not connected yet")}</small>
                   )}
                 </a>
               ))}
             </div>
             <p className="auth-switch">
-              {modal === "login" ? "New here?" : "Already have an account?"}{" "}
+              {modal === "login"
+                ? t("New here?")
+                : t("Already have an account?")}{" "}
               <button
                 onClick={() => setModal(modal === "login" ? "signup" : "login")}
               >
-                {modal === "login" ? "Create an account" : "Sign in"}
+                {modal === "login" ? t("Create an account") : t("Sign in")}
               </button>
             </p>
           </Modal>
         )}
         {modal === "category" && (
           <Modal
-            title="Every legend starts somewhere."
+            title={t("Every legend starts somewhere.")}
             close={() => !busy && setModal("")}
           >
             <p className="modal-description">
-              Pitch an award the whole group will get behind.
+              {t("Pitch an award the whole group will get behind.")}
             </p>
             <form className="stack-form" onSubmit={submitCategory}>
               <label className="field">
-                Category name
+                {t("Category name")}
                 <input
                   name="title"
-                  placeholder="e.g. Most Likely to Miss the Train"
+                  placeholder={t("e.g. Most Likely to Miss the Train")}
                   required
                   maxLength={70}
                 />
               </label>
               <label className="field">
-                What deserves this award?
+                {t("What deserves this award?")}
                 <textarea
                   name="description"
-                  placeholder="Set the scene. What are we celebrating?"
+                  placeholder={t("Set the scene. What are we celebrating?")}
                   required
                   maxLength={250}
                   rows={3}
                 />
               </label>
               <fieldset className="format-field">
-                <legend>Category type</legend>
+                <legend>{t("Category type")}</legend>
                 <div className="format-options">
                   {(["text", "image", "video"] as const).map((type) => {
                     const Icon = FORMAT_ICONS[type];
@@ -1980,25 +2007,25 @@ export default function Awards() {
                           onChange={() => setCategoryType(type)}
                         />
                         <Icon size={19} />
-                        <span>{type}</span>
+                        <span>{t(type)}</span>
                         {categoryType === type && <Check size={14} />}
                       </label>
                     );
                   })}
                 </div>
                 <p className="field-hint">
-                  Every nomination in this category uses this type.
+                  {t("Every nomination in this category uses this type.")}
                 </p>
               </fieldset>
               <fieldset className="format-field">
-                <legend>Give it a color</legend>
+                <legend>{t("Give it a color")}</legend>
                 <div className="theme-options">
                   {THEME_LABELS.map((label, i) => (
                     <button
                       type="button"
                       key={label}
                       className={`theme-swatch theme-${i} ${theme === i ? "chosen" : ""}`}
-                      aria-label={label}
+                      aria-label={t(label)}
                       aria-pressed={theme === i}
                       onClick={() => setTheme(i)}
                     >
@@ -2009,23 +2036,24 @@ export default function Awards() {
               </fieldset>
               <button className="button primary full" disabled={busy}>
                 <Plus size={17} />
-                {busy ? "Creating…" : "Put it on the lineup"}
+                {busy ? t("Creating…") : t("Put it on the lineup")}
               </button>
             </form>
           </Modal>
         )}
         {modal === "entry" && (
           <Modal
-            title="This one deserves an award."
+            title={t("This one deserves an award.")}
             close={() => !busy && setModal("")}
           >
             <p className="modal-description">
-              A legendary quote, an iconic photo, or a moment caught on video.
-              Make it count.
+              {t(
+                "A legendary quote, an iconic photo, or a moment caught on video. Make it count.",
+              )}
             </p>
             <form className="stack-form" onSubmit={submitEntry} noValidate>
               <label className="field">
-                The award category
+                {t("The award category")}
                 <div className="select-wrap form-select">
                   <select
                     name="categoryId"
@@ -2040,7 +2068,7 @@ export default function Awards() {
                     }}
                   >
                     <option value="" disabled>
-                      Choose the perfect category
+                      {t("Choose the perfect category")}
                     </option>
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -2051,48 +2079,65 @@ export default function Awards() {
                   <ChevronDown size={16} />
                 </div>
                 {entryCategory && (
-                  <span className="field-hint">Category type: {entryKind}</span>
+                  <span className="field-hint">
+                    {t("Category type") + " · "}
+                    {t(entryKind)}
+                  </span>
                 )}
               </label>
+              {entryKind !== "text" && (
+                <label className="field">
+                  {t("Give the moment a title")}
+                  <input
+                    name="title"
+                    required
+                    maxLength={120}
+                    placeholder={t("e.g. The speech nobody asked for")}
+                  />
+                </label>
+              )}
               <label className="field">
-                Give the moment a title
-                <input
-                  name="title"
-                  required
-                  maxLength={120}
-                  placeholder="e.g. The speech nobody asked for"
-                />
-              </label>
-              <label className="field">
-                Who's the nominee?
+                {t("Who's the nominee?")}
                 <input
                   name="nominee"
                   required
                   maxLength={100}
-                  placeholder="A person, a group, or the moment itself"
+                  placeholder={t("A person, a group, or the moment itself")}
                 />
               </label>
               <label className="field">
                 {entryKind === "text"
-                  ? "Nomination text (required)"
-                  : "Description (optional)"}
+                  ? t("Nomination text (required)")
+                  : t("Description (optional)")}
                 <textarea
                   name="text"
                   maxLength={5000}
                   rows={3}
                   required={entryKind === "text"}
-                  placeholder="The context. The quote. The part we'll never forget."
+                  placeholder={t(
+                    "The context. The quote. The part we'll never forget.",
+                  )}
                 />
               </label>
               {entryCategory && entryKind !== "text" && (
                 <>
                   <label className="upload-zone">
                     <Upload size={25} />
-                    <strong>Upload exactly one {entryKind}</strong>
-                    <span>One {entryKind} file · 25 MB maximum</span>
+                    <strong>
+                      {t(
+                        entryKind === "image"
+                          ? "Upload one image"
+                          : "Upload one video",
+                      )}
+                    </strong>
+                    <span>{t("25 MB maximum")}</span>
                     <input
                       type="file"
-                      aria-label={`Upload ${entryKind}`}
+                      aria-label={t(
+                        entryKind === "image"
+                          ? "Upload one image"
+                          : "Upload one video",
+                      )}
                       accept={
                         entryKind === "image"
                           ? ".jpg,.jpeg,.png,.gif,.webp"
@@ -2138,12 +2183,17 @@ export default function Awards() {
                       )}
                       <span>
                         {file.name}
-                        <small>{(file.size / 1024 / 1024).toFixed(1)} MB</small>
+                        <small>
+                          {(file.size / 1024 / 1024).toFixed(1)}
+                          {" " + t("MB")}
+                        </small>
                       </span>
                       <button
                         type="button"
                         className="icon-button"
-                        aria-label={`Remove ${file.name}`}
+                        aria-label={t("Remove {filename}", {
+                          filename: file.name,
+                        })}
                         onClick={() => setFiles([])}
                       >
                         <X size={16} />
@@ -2153,8 +2203,11 @@ export default function Awards() {
                 </>
               )}
               <p className="privacy-note">
-                <LockKeyhole size={14} /> Your entry stays private until voting
-                opens. The host can review it.
+                <LockKeyhole size={14} />
+                {" " +
+                  t(
+                    "Your entry stays private until voting opens. The host can review it.",
+                  )}
               </p>
               <button
                 className="button primary full"
@@ -2162,12 +2215,13 @@ export default function Awards() {
               >
                 {busy ? (
                   <>
-                    <LoaderCircle size={17} className="spin" /> Uploading &
-                    submitting…
+                    <LoaderCircle size={17} className="spin" />
+                    {" " + t("Uploading & submitting…")}
                   </>
                 ) : (
                   <>
-                    <Plus size={17} /> Nominate this moment
+                    <Plus size={17} />
+                    {" " + t("Nominate this moment")}
                   </>
                 )}
               </button>
@@ -2186,15 +2240,19 @@ export default function Awards() {
             <p className="modal-description">{activeCategory.description}</p>
             <div className="detail-info">
               <span>
-                {activeCategory.entryCount} entries · {activeCategory.upvotes}{" "}
-                category upvotes
+                {activeCategory.entryCount}
+                {" " + t("entries ·") + " "}
+                {activeCategory.upvotes} {t("category upvotes")}
               </span>
               {phase === "voting" && activeCategory.included === 1 && (
                 <span className="badge lilac" role="status">
                   <Vote size={15} />
-                  {activeCategory.voteLimit -
-                    (data.votes[activeCategory.id]?.length ?? 0)}{" "}
-                  of {activeCategory.voteLimit} votes left
+                  {t("{remaining} of {total} votes left", {
+                    remaining:
+                      activeCategory.voteLimit -
+                      (data.votes[activeCategory.id]?.length ?? 0),
+                    total: activeCategory.voteLimit,
+                  })}
                 </span>
               )}
               {open && (
@@ -2202,7 +2260,8 @@ export default function Awards() {
                   className="button primary small"
                   onClick={() => launch("entry", activeCategory)}
                 >
-                  <Plus size={15} /> Submit an entry
+                  <Plus size={15} />
+                  {" " + t("Submit an entry")}
                 </button>
               )}
             </div>
@@ -2210,13 +2269,13 @@ export default function Awards() {
               <p className="info-note">
                 <LockKeyhole size={15} />
                 {admin
-                  ? "Host view: you can review all entries before voting."
-                  : "Only your own entries appear until voting opens."}
+                  ? t("Host view: you can review all entries before voting.")
+                  : t("Only your own entries appear until voting opens.")}
               </p>
             )}
             {!open && !activeCategory.included && (
               <p className="info-note">
-                This category wasn't selected for the final ballot.
+                {t("This category wasn't selected for the final ballot.")}
               </p>
             )}
             {data.entries.filter((e) => e.categoryId === activeCategory.id)
@@ -2230,12 +2289,16 @@ export default function Awards() {
               <Empty
                 icon={<ImageIcon />}
                 title={
-                  open ? "No moments here just yet." : "No entries to show."
+                  open
+                    ? t("No moments here just yet.")
+                    : t("No entries to show.")
                 }
                 description={
                   open
-                    ? "Be the first to put a legend on the lineup. Other people's nominations appear when voting starts."
-                    : "This category has no entries available to you."
+                    ? t(
+                        "Be the first to put a legend on the lineup. Other people's nominations appear when voting starts.",
+                      )
+                    : t("This category has no entries available to you.")
                 }
               />
             )}
@@ -2243,7 +2306,7 @@ export default function Awards() {
         )}
         {modal === "account" && data.user && (
           <Modal
-            title="Your place at Friendship Awards."
+            title={t("Your place at Friendship Awards.")}
             close={() => setModal("")}
           >
             <div className="account-profile">
@@ -2255,17 +2318,21 @@ export default function Awards() {
                 <p>{data.user.email}</p>
               </div>
             </div>
-            <h3 className="account-subheading">Linked accounts</h3>
+            <h3 className="account-subheading">{t("Linked accounts")}</h3>
             <p className="modal-description">
-              Use another sign-in method with the same profile, nominations, and
-              votes.
+              {t(
+                "Use another sign-in method with the same profile, nominations, and votes.",
+              )}
             </p>
             {(["google", "apple"] as const).map((provider) => (
               <div className="linked-row" key={provider}>
-                <strong>{provider === "google" ? "Google" : "Apple"}</strong>
+                <strong>
+                  {provider === "google" ? t("Google") : t("Apple")}
+                </strong>
                 {data.linked.includes(provider) ? (
                   <span className="linked">
-                    <CheckCircle2 size={15} /> Connected
+                    <CheckCircle2 size={15} />
+                    {" " + t("Connected")}
                   </span>
                 ) : data.providers[provider] ? (
                   <a
@@ -2273,10 +2340,13 @@ export default function Awards() {
                     href={`/auth/${provider}?link=1${data.ceremony ? `&award=${data.ceremony.id}` : ""}`}
                     target="_top"
                   >
-                    <Link2 size={14} /> Link account
+                    <Link2 size={14} />
+                    {" " + t("Link account")}
                   </a>
                 ) : (
-                  <span className="muted">Host hasn't connected this yet</span>
+                  <span className="muted">
+                    {t("Host hasn't connected this yet")}
+                  </span>
                 )}
               </div>
             ))}
@@ -2295,45 +2365,48 @@ export default function Awards() {
                 }
               }}
             >
-              <LogOut size={16} /> Sign out
+              <LogOut size={16} />
+              {" " + t("Sign out")}
             </button>
           </Modal>
         )}
         {modal === "help" && (
-          <Modal title="A ceremony, your way." close={() => setModal("")}>
+          <Modal title={t("A ceremony, your way.")} close={() => setModal("")}>
             <div className="help-steps">
               <div>
                 <LayoutGrid />
-                <h3>Dream up the awards</h3>
+                <h3>{t("Dream up the awards")}</h3>
                 <p>
-                  Propose categories and upvote the ones you love. The host
-                  chooses the final lineup.
+                  {t(
+                    "Propose categories and upvote the ones you love. The host chooses the final lineup.",
+                  )}
                 </p>
               </div>
               <div>
                 <ImageIcon />
-                <h3>Nominate your legends</h3>
+                <h3>{t("Nominate your legends")}</h3>
                 <p>
-                  Submit text, photos, or videos in the formats a category
-                  accepts.
+                  {t(
+                    "Submit text, photos, or videos in the formats a category accepts.",
+                  )}
                 </p>
               </div>
               <div>
                 <Vote />
-                <h3>Give credit where it's due</h3>
+                <h3>{t("Give credit where it's due")}</h3>
                 <p>
-                  The host opens timed voting. Explore all entries in the
-                  selected categories and make as many picks as each category
-                  allows. Change your picks until the deadline.
+                  {t(
+                    "The host opens timed voting. Explore all entries in the selected categories and make as many picks as each category allows. Change your picks until the deadline.",
+                  )}
                 </p>
               </div>
               <div>
                 <Trophy />
-                <h3>Roll out the red carpet</h3>
+                <h3>{t("Roll out the red carpet")}</h3>
                 <p>
-                  After voting closes, the host presents the winners on the big
-                  screen. Ties share the award. Results stay private until the
-                  host shares them.
+                  {t(
+                    "After voting closes, the host presents the winners on the big screen. Ties share the award. Results stay private until the host shares them.",
+                  )}
                 </p>
               </div>
             </div>
@@ -2341,16 +2414,17 @@ export default function Awards() {
         )}
         {modal === "close-voting" && (
           <Modal
-            title="Ready to close the ballot?"
+            title={t("Ready to close the ballot?")}
             close={() => !busy && setModal("")}
           >
             <p className="modal-description">
-              This ends voting immediately for everyone. The saved ballots
-              become final, and you can start the winner presentation.
+              {t(
+                "This ends voting immediately for everyone. The saved ballots become final, and you can start the winner presentation.",
+              )}
             </p>
             <div className="button-row">
               <button className="button secondary" onClick={() => setModal("")}>
-                Keep voting open
+                {t("Keep voting open")}
               </button>
               <button
                 className="button primary"
@@ -2365,7 +2439,7 @@ export default function Awards() {
                     setModal("");
                 }}
               >
-                End voting now
+                {t("End voting now")}
               </button>
             </div>
           </Modal>
@@ -2455,9 +2529,8 @@ function Empty({
  * @param onLogin Opens sign-in while retaining the invitation.
  * @param onSignup Opens registration while retaining the invitation.
  * @param onFind Opens the invitation-link form.
- * @param onCreate Opens award creation for a signed-in account.
+ * @param onAwards Opens the award chooser for a signed-in account.
  * @param onAccount Opens the account dialog.
- * @param onSelect Selects a joined ceremony.
  * @param onJoin Accepts the selected invitation.
  * @returns Public introduction or signed-in ceremony hub.
  */
@@ -2469,9 +2542,8 @@ function Introduction({
   onLogin,
   onSignup,
   onFind,
-  onCreate,
+  onAwards,
   onAccount,
-  onSelect,
   onJoin,
 }: {
   data: AppState;
@@ -2481,31 +2553,31 @@ function Introduction({
   onLogin: () => void;
   onSignup: () => void;
   onFind: () => void;
-  onCreate: () => void;
+  onAwards: () => void;
   onAccount: () => void;
-  onSelect: (id: number) => Promise<void>;
   onJoin: () => Promise<boolean>;
 }) {
+  const { language, t } = useLanguage();
   const invitedName =
     data.invitation?.name ??
     (data.user && !data.joined ? data.ceremony?.name : null);
   return (
     <div className="introduction">
       <header className="intro-header">
-        <a className="wordmark" href="/" aria-label="Friendship Awards home">
+        <a
+          className="wordmark"
+          href="/"
+          aria-label={t("Friendship Awards home")}
+        >
           <Sparkles size={25} />
           <span>Friendship Awards</span>
         </a>
-        <div className="button-row">
+        <div className="button-row intro-header-actions">
+          <LanguageSelect disabled={!loaded} />
           {data.user ? (
             <>
-              <button
-                className="button primary"
-                onClick={onFind}
-                disabled={busy}
-              >
-                <Users size={16} />
-                Join a ceremony
+              <button className="text-button" onClick={onAwards}>
+                {t("Your awards")}
               </button>
               <button className="account-intro" onClick={onAccount}>
                 <span className="avatar">
@@ -2520,7 +2592,7 @@ function Introduction({
               onClick={onLogin}
               disabled={!loaded}
             >
-              Sign in
+              {t("Sign in")}
             </button>
           )}
         </div>
@@ -2528,10 +2600,10 @@ function Introduction({
       <main className="intro-main">
         {error && (
           <div className="error-panel" role="alert">
-            <strong>We couldn't open this invitation.</strong>
-            <p>{error}</p>
+            <strong>{t("We couldn't open this invitation.")}</strong>
+            <p>{translateError(language, error)}</p>
             <button className="button secondary" onClick={onFind}>
-              Try another invitation
+              {t("Try another invitation")}
             </button>
           </div>
         )}
@@ -2539,13 +2611,17 @@ function Introduction({
           <section className="invite-panel">
             <span className="badge lilac">
               <Users size={14} />
-              You're invited
+              {t("You're invited")}
             </span>
             <h1>{invitedName}</h1>
             <p>
               {data.user
-                ? "Join your friends to nominate memorable moments, vote for your favorites, and celebrate the winners."
-                : "Your friends have a ceremony waiting for you. Create an account to accept the invitation and join them."}
+                ? t(
+                    "Join your friends to nominate memorable moments, vote for your favorites, and celebrate the winners.",
+                  )
+                : t(
+                    "Your friends have a ceremony waiting for you. Create an account to accept the invitation and join them.",
+                  )}
             </p>
             {data.user ? (
               <button
@@ -2553,7 +2629,7 @@ function Introduction({
                 onClick={onJoin}
                 disabled={busy}
               >
-                {busy ? "Joining…" : "Join this ceremony"}
+                {busy ? t("Joining…") : t("Join this ceremony")}
               </button>
             ) : (
               <>
@@ -2562,12 +2638,12 @@ function Introduction({
                   onClick={onSignup}
                   disabled={!loaded}
                 >
-                  Create account & join ceremony
+                  {t("Create account & join ceremony")}
                 </button>
                 <p className="invite-signin">
-                  Already have an account?{" "}
+                  {t("Already have an account?")}{" "}
                   <button className="text-button" onClick={onLogin}>
-                    Sign in to join
+                    {t("Sign in to join")}
                   </button>
                 </p>
               </>
@@ -2575,34 +2651,39 @@ function Introduction({
           </section>
         ) : data.user ? (
           <section className="account-hub">
-            <p className="eyebrow">YOUR PEOPLE. YOUR MOMENTS.</p>
-            <h1>Your Friendship Awards</h1>
+            <p className="eyebrow">{t("YOUR PEOPLE. YOUR MOMENTS.")}</p>
+            <h1>{t("Your Friendship Awards")}</h1>
             <p>
-              Pick up where you left off, or use a friend's invitation to join
-              another ceremony.
+              {t(
+                "Pick up where you left off, or use a friend's invitation to join another ceremony.",
+              )}
             </p>
-            {data.ceremonies.length === 0 && (
+            <div className="button-row">
               <button className="button primary" onClick={onFind}>
                 <Users size={17} />
-                Join a ceremony
+                {" " + t("Join an Award")}
               </button>
-            )}
+              <button className="button secondary" onClick={onAwards}>
+                {t("Your awards")}
+              </button>
+            </div>
           </section>
         ) : (
           <section className="intro-hero">
             <div className="intro-copy">
               <p className="eyebrow">
-                THE MOMENTS YOUR FRIENDS WILL NEVER FORGET.
+                {t("THE MOMENTS YOUR FRIENDS WILL NEVER FORGET.")}
               </p>
               <h1>
-                You've got friends.
+                {t("You've got friends.")}
                 <br />
-                They've got <em>stories.</em>
+                {t("They've got") + " "}
+                <em>{t("stories.")}</em>
               </h1>
               <p>
-                The legendary quotes. The unforgettable photos. Join your
-                friends, nominate their finest moments, and help decide who
-                deserves an award.
+                {t(
+                  "The legendary quotes. The unforgettable photos. Join your friends, nominate their finest moments, and help decide who deserves an award.",
+                )}
               </p>
               <div className="button-row">
                 <button
@@ -2611,68 +2692,54 @@ function Introduction({
                   disabled={!loaded}
                 >
                   <Users size={17} />
-                  Join a ceremony
+                  {t("Join an Award")}
                 </button>
                 <button
                   className="button secondary"
                   onClick={onLogin}
                   disabled={!loaded}
                 >
-                  Sign in
+                  {t("Sign in")}
                 </button>
               </div>
               <span className="intro-note">
-                Have an invitation link? That's your way in.
+                {t("Have an invitation link? That's your way in.")}
               </span>
             </div>
             <div className="intro-art">
-              <span className="intro-handwritten">
-                made for your kind of people
-              </span>
               <TrophyArt />
               <span className="intro-art-label">
-                A LITTLE RECOGNITION. A LOT OF FRIENDSHIP.
+                {t("A LITTLE RECOGNITION. A LOT OF FRIENDSHIP.")}
               </span>
-            </div>
-          </section>
-        )}
-        {data.user && (
-          <section className="intro-awards">
-            <h2>Your ceremonies</h2>
-            <AwardList ceremonies={data.ceremonies} select={onSelect} />
-            <div className="create-secondary">
-              <p>Hosting something of your own?</p>
-              <button
-                className="button secondary"
-                onClick={onCreate}
-                disabled={busy}
-              >
-                <Plus size={16} />
-                Create an award
-              </button>
             </div>
           </section>
         )}
         {!data.user && !invitedName && (
           <section
             className="intro-steps"
-            aria-label="How Friendship Awards works"
+            aria-label={t("How Friendship Awards works")}
           >
             {[
               {
                 icon: ImageIcon,
-                title: "Nomination",
-                text: "Join the lineup and nominate an unforgettable quote, image, or video in its category.",
+                title: t("Nomination"),
+                text: t(
+                  "Join the lineup and nominate an unforgettable quote, image, or video in its category.",
+                ),
               },
               {
                 icon: Vote,
-                title: "Voting",
-                text: "Have your say. Pick a favorite in each category before the voting deadline.",
+                title: t("Voting"),
+                text: t(
+                  "Have your say. Pick a favorite in each category before the voting deadline.",
+                ),
               },
               {
                 icon: Trophy,
-                title: "The Ceremony",
-                text: "Get your friends together and celebrate the winners on the big screen.",
+                title: t("The Ceremony"),
+                text: t(
+                  "Get your friends together and celebrate the winners on the big screen.",
+                ),
               },
             ].map(({ icon: Icon, title, text }) => (
               <article key={title}>
@@ -2687,7 +2754,7 @@ function Introduction({
         )}
       </main>
       <footer className="intro-footer">
-        <span>Big moments. Small trophies. Lasting friendships.</span>
+        <span>{t("Big moments. Small trophies. Lasting friendships.")}</span>
         <span>FRIENDSHIP AWARDS</span>
       </footer>
     </div>
@@ -2706,6 +2773,7 @@ function AwardList({
   ceremonies: AppState["ceremonies"];
   select: (id: number) => Promise<void>;
 }) {
+  const { t } = useLanguage();
   return (
     <div className="award-list">
       {ceremonies.map((ceremony) => (
@@ -2720,12 +2788,12 @@ function AwardList({
           <span>
             <strong>{ceremony.name}</strong>
             <small>
-              {ceremony.canManage ? "Organizer" : "Participant"} ·{" "}
+              {ceremony.canManage ? t("Organizer") : t("Participant")} ·{" "}
               {ceremony.phase === "nominations"
-                ? "Nomination"
+                ? t("Nomination")
                 : ceremony.phase === "voting"
-                  ? "Voting"
-                  : "The Ceremony"}
+                  ? t("Voting")
+                  : t("The Ceremony")}
             </small>
           </span>
           <ChevronRight size={18} />

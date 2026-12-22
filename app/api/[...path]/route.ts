@@ -20,7 +20,7 @@ import {
   token,
 } from "@/lib/server";
 import { nominationError } from "@/lib/nomination";
-import { STARTERS, type Asset, type Entry } from "@/lib/types";
+import { STARTERS, type Asset, type Category, type Entry } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -98,7 +98,9 @@ async function state(request: Request): Promise<Response> {
     FROM categories c JOIN users u ON u.id=c.creatorId WHERE COALESCE(c.ceremonyId,1)=? ORDER BY c.createdAt,c.id`,
       )
       .bind(user.id, ceremony.id)
-      .all()
+      .all<
+        Omit<Category, "types" | "upvoted"> & { types: string; upvoted: number }
+      >()
   ).results;
   const visibility = admin
     ? "1=1"
@@ -153,20 +155,35 @@ async function state(request: Request): Promise<Response> {
     )
     .bind(ceremony.ownerId, ceremony.id, ceremony.id, ceremony.id)
     .first();
+  const categoryList: Category[] = categories.map((category) => ({
+    ...category,
+    types: JSON.parse(category.types),
+    upvoted: Boolean(category.upvoted),
+  }));
+  const textCategories = new Set(
+    categoryList
+      .filter(({ types }) => types.length === 1 && types[0] === "text")
+      .map(({ id }) => id),
+  );
   return json({
     ...base,
-    categories: categories.map((c) => ({
-      ...c,
-      types: JSON.parse(c.types as string),
-      upvoted: Boolean(c.upvoted),
-    })),
-    entries: entries.map((entry) => ({
-      ...entry,
-      assets: assets.filter((a) => a.entryId === entry.id),
-      ...(showResults
-        ? { votes: tallies.find((t) => t.entryId === entry.id)?.count ?? 0 }
-        : {}),
-    })),
+    categories: categoryList,
+    entries: entries.map((entry) => {
+      const attachments = assets.filter((asset) => asset.entryId === entry.id);
+      const isText =
+        entry.kind === "text" ||
+        (entry.kind === null &&
+          !attachments.length &&
+          textCategories.has(entry.categoryId));
+      return {
+        ...entry,
+        title: isText ? "" : entry.title,
+        assets: attachments,
+        ...(showResults
+          ? { votes: tallies.find((t) => t.entryId === entry.id)?.count ?? 0 }
+          : {}),
+      };
+    }),
     votes: votesByCategory,
     stats,
   });
@@ -658,7 +675,7 @@ async function mutate(
           id,
           kind,
           categoryId,
-          field(input.title, "Entry title", 120),
+          kind === "text" ? "" : field(input.title, "Entry title", 120),
           field(input.nominee, "Nominee", 100),
           text,
           user.id,

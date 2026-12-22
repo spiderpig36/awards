@@ -273,11 +273,12 @@ async function ceremonyLifecycle() {
     { ...nomination, categoryId: textCategory.id, kind: "text" },
     400,
   );
-  await member.request(
+  const blankText = await member.request(
     "entries",
-    { ...nomination, categoryId: quote.id, kind: "text", text: "   " },
+    { categoryId: quote.id, kind: "text", nominee: "Sam", text: "   " },
     400,
   );
+  assert.match(blankText.error, /text field/);
   await member.request(
     "entries",
     { ...nomination, categoryId: imageCategory.id, kind: "image" },
@@ -355,6 +356,17 @@ async function ceremonyLifecycle() {
   const spoof = new FormData();
   spoof.set("file", new Blob(["<svg>"], { type: "image/png" }), "fake.png");
   await member.request("upload", spoof, 400);
+  const untitledImage = await member.request(
+    "entries",
+    {
+      categoryId: imageCategory.id,
+      kind: "image",
+      nominee: "Sam",
+      assetIds: [image.id],
+    },
+    400,
+  );
+  assert.match(untitledImage.error, /Entry title/);
   await member.request("entries", {
     ...nomination,
     categoryId: imageCategory.id,
@@ -378,13 +390,11 @@ async function ceremonyLifecycle() {
   await member.request("entries", {
     categoryId: quote.id,
     kind: "text",
-    title: "The train excuse",
     nominee: "Sam",
     text: "The train was early. I was on time.",
   });
   await host.request("entries", {
     categoryId: quote.id,
-    title: "The weather report",
     nominee: "Taylor",
     text: "It was sunny until it started raining.",
   });
@@ -483,11 +493,22 @@ async function ceremonyLifecycle() {
   state = await host.request("state");
   assert.equal(state.entries.length, 5);
   assert.ok(state.entries.every((e) => e.votes === undefined));
-  const first = state.entries.find((e) => e.nominee === "Alex");
-  const secondEntry = state.entries.find((e) => e.title === "The train excuse");
-  const thirdEntry = state.entries.find(
-    (e) => e.title === "The weather report",
+  assert.ok(
+    state.entries.filter((e) => e.kind === "text").every((e) => e.title === ""),
   );
+  assert.equal(
+    state.entries.find((e) => e.kind === "image").title,
+    "The photograph",
+  );
+  assert.equal(
+    state.entries.find((e) => e.kind === "video").title,
+    "The video",
+  );
+  const first = state.entries.find((e) => e.nominee === "Alex");
+  const secondEntry = state.entries.find(
+    (e) => e.text === "The train was early. I was on time.",
+  );
+  const thirdEntry = state.entries.find((e) => e.nominee === "Taylor");
   const excluded = state.entries.find((e) => e.categoryId === videoCategory.id);
   await member.request("vote", { entryId: first.id }, 409);
   await host.request(

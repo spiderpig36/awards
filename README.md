@@ -8,11 +8,13 @@ Any signed-in account can create or join ceremonies and switch between them. Cre
 
 The optional six starter categories belong to the new ceremony. Categories, entries, ballots, statistics, memberships, and admin actions are scoped to each ceremony. Existing records from the original single ceremony remain associated with ceremony 1 through the legacy category fallback. After upgrading an existing single-ceremony database, run the separate data backfill in `scripts/backfill-legacy-members.sql` once to retain its existing members. Schema migrations preserve existing data.
 
+The interface supports English and German. It uses the first supported browser language, defaults to English, and remembers an explicit choice from the header. The starter categories follow the interface language. User-entered names and nominations are displayed as written.
+
 Participants see only the current menu step: **Nomination**, **Voting**, or **The Ceremony**. During nomination they also see **My submissions**. Their view advances automatically when the host starts voting or the deadline passes. Admins see the same active steps, with **Settings** as an additional menu option. Future and completed steps stay hidden for everyone.
 
 The host chooses categories with entries, sets **Votes per person** for each selected category, and starts voting with a deadline in local time. One vote is the default. Each vote goes to a different entry, and members can change their picks until the deadline. Starting voting closes nominations and locks the limits.
 
-After voting ends, the host can present results privately and share them with everyone. The presentation reveals the available podium places from third to first. Entries tied on votes share a place, and the next rank accounts for all tied entries. The stage plays a drumroll while waiting for a reveal, with confetti for third and second place and fireworks for first. Use Space or Enter to reveal, the arrow keys to change categories, and Escape to leave. The stage includes sound and fullscreen controls.
+After voting ends, the host can present results privately and share them with everyone. The presentation reveals the available podium places from third to first. Entries tied on votes share a place, and the next rank accounts for all tied entries. The stage plays a drumroll while waiting for a reveal, with confetti for third and second place and fireworks for first. Press Space to reveal the next place or move to the next category. Enter also reveals a place. Use the arrow keys to change categories and Escape to leave. The stage includes sound and fullscreen controls.
 
 All dialogs render validation and request errors inside the native modal, where they remain visible above its backdrop. Nomination drafts are preserved after errors.
 
@@ -55,7 +57,7 @@ Set the following runtime secrets with the Sites environment-variable tools for 
 
 For Google, create an OAuth web client and register the callback exactly.
 
-For Apple, use **Certificates, Identifiers & Profiles** in your Apple Developer account. Enable Sign in with Apple on the primary App ID, create a Services ID associated with it, and register the app's domain and exact HTTPS return URL shown above. Apple requires a domain name for the return URL. Use the deployed HTTPS site or an HTTPS development hostname for the flow. [Apple web setup](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web) · [Return URL requirements](https://developer.apple.com/documentation/SigninwithAppleRESTAPI/Generate-and-validate-tokens)
+For Apple, use **Certificates, Identifiers & Profiles** with a paid Apple Developer Program membership. Enable Sign in with Apple on the primary App ID, create a Services ID associated with it, and register the app's domain and exact HTTPS return URL shown above. Apple requires a domain name for the return URL. Use the deployed HTTPS site or an HTTPS development hostname for the flow. [Developer Program membership](https://developer.apple.com/programs/whats-included/) · [Apple web setup](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web) · [Return URL requirements](https://developer.apple.com/documentation/SigninwithAppleRESTAPI/Generate-and-validate-tokens)
 
 Create a Sign in with Apple key for the same primary App ID. Set `APPLE_CLIENT_ID` to the Services ID, `APPLE_TEAM_ID` to the Team ID from Membership details, `APPLE_KEY_ID` to the new key ID, and `APPLE_PRIVATE_KEY` to the contents of the downloaded `.p8` file, including its header and footer. The private key accepts actual newlines or escaped `\n` sequences. Apple returns via `form_post`, and the app generates the client secret from the private key at runtime. [Apple private key setup](https://developer.apple.com/help/account/capabilities/create-a-sign-in-with-apple-private-key)
 
@@ -71,9 +73,9 @@ References: [Google OpenID Connect](https://developers.google.com/identity/openi
 
 Every category has exactly one type: Text, Image, or Video. Its nomination form is determined by that type; there is no separate format selector on submissions:
 
-- **Text:** the nomination text is mandatory, and attachments are not allowed.
-- **Image:** exactly one image is mandatory; the description is optional.
-- **Video:** exactly one video is mandatory; the description is optional.
+- **Text** requires the full nomination text and the nominee's name.
+- **Image** requires a title and exactly one image. The description is optional.
+- **Video** requires a title and exactly one video. The description is optional.
 
 The form and API enforce the same rules, and requests to create a category with multiple types are rejected. Existing mixed-format categories can be normalized using `scripts/normalize-category-types.sql`, which retains the first configured type without deleting existing nominations. Uploads are limited to one file per nomination, up to 25 MB. Supported formats are JPEG, PNG, GIF, WebP, MP4, and MOV. Byte signatures and ownership are validated on the server. Files are stored in R2 and served through authenticated routes with byte-range support. Browser playback depends on the codec inside a video; there is no transcoding service.
 
