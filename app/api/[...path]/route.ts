@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import {
   AppError,
   checkOrigin,
@@ -30,6 +30,7 @@ export const dynamic = "force-dynamic";
  */
 async function state(request: Request): Promise<Response> {
   const user = await currentUser(request);
+  if (user) waitUntil(purgeAwardMedia());
   const invitation = await getInvitation(request);
   const ceremony = user ? await getCeremony(request) : null;
   const providers = {
@@ -361,6 +362,63 @@ async function createAward(
   return id;
 }
 
+/** Deletes objects queued by an award deletion, leaving failed work queued for a later request.
+ * @returns Resolves after at most one batch of media has been processed.
+ */
+async function purgeAwardMedia(): Promise<void> {
+  const bucket = env.BUCKET;
+  if (!bucket) return;
+  try {
+    const { results } = await db()
+      .prepare("SELECT id FROM award_media_deletions LIMIT 1000")
+      .all<{ id: string }>();
+    if (!results.length) return;
+    const ids = results.map(({ id }) => id);
+    await bucket.delete(ids);
+    await db()
+      .prepare(
+        "DELETE FROM award_media_deletions WHERE id IN (SELECT value FROM json_each(?))",
+      )
+      .bind(JSON.stringify(ids))
+      .run();
+  } catch (error) {
+    console.error(
+      "Award media deletion will retry",
+      error instanceof Error ? error.message : "Unknown failure",
+    );
+  }
+}
+
+/** Removes an owned award and its dependent records in a single database transaction.
+ * @param awardId The explicitly selected ceremony identifier.
+ * @param ownerId The signed-in creator's account identifier.
+ * @returns Resolves once the award is inaccessible and media cleanup has been scheduled.
+ * @throws AppError If the award does not exist or the creator no longer owns it.
+ */
+async function deleteAward(awardId: number, ownerId: string): Promise<void> {
+  const award = "SELECT id FROM ceremony WHERE id=?1 AND ownerId=?2";
+  const categories = `SELECT id FROM categories WHERE COALESCE(ceremonyId,1) IN (${award})`;
+  const entries = `SELECT id FROM entries WHERE categoryId IN (${categories})`;
+  const queries = [
+    `INSERT OR IGNORE INTO award_media_deletions(id) SELECT id FROM assets WHERE entryId IN (${entries})`,
+    `DELETE FROM assets WHERE entryId IN (${entries})`,
+    `DELETE FROM votes WHERE categoryId IN (${categories}) OR entryId IN (${entries})`,
+    `DELETE FROM upvotes WHERE categoryId IN (${categories})`,
+    `DELETE FROM entries WHERE categoryId IN (${categories})`,
+    `DELETE FROM categories WHERE id IN (${categories})`,
+    `DELETE FROM invitations WHERE ceremonyId IN (${award})`,
+    `DELETE FROM ceremony_members WHERE ceremonyId IN (${award})`,
+    "DELETE FROM ceremony WHERE id=?1 AND ownerId=?2",
+  ];
+  const database = db();
+  const result = await database.batch(
+    queries.map((query) => database.prepare(query).bind(awardId, ownerId)),
+  );
+  if (!result.at(-1)?.meta.changes)
+    throw new AppError("This ceremony could not be found.", 404);
+  waitUntil(purgeAwardMedia());
+}
+
 /** Registers or authenticates an account and accepts its invitation when present.
  * @param request Incoming request.
  * @param action Requested authentication action.
@@ -540,6 +598,12 @@ async function mutate(
   if (path.startsWith("admin/") && award?.ownerId !== user.id)
     throw new AppError("Only the creator of this ceremony can manage it.", 403);
   if (!award) throw new AppError("Choose or create a ceremony first.", 409);
+  if (path === "admin/delete") {
+    if (input.awardId !== award.id)
+      throw new AppError("Select the award you want to delete and try again.");
+    await deleteAward(award.id, user.id);
+    return json({ ok: true });
+  }
   if (path === "join") {
     await db()
       .prepare(

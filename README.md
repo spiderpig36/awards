@@ -6,6 +6,8 @@ A small, persistent awards ceremony app built with React, TypeScript, Vinext, Cl
 
 Any signed-in account can create or join ceremonies and switch between them. Creating a ceremony makes that account its organizer and grants access to its **Settings**, including invitations, voting controls, and results release. Logged-out visitors can open an invitation or sign in from the introduction.
 
+An organizer can permanently remove their ceremony in **Settings → Delete award**. Confirming removes its categories, nominations, votes, memberships, and invitation links. Its attached files are queued for deletion from storage.
+
 The optional six starter categories belong to the new ceremony. Categories, entries, ballots, statistics, memberships, and admin actions are scoped to each ceremony. Existing records from the original single ceremony remain associated with ceremony 1 through the legacy category fallback. After upgrading an existing single-ceremony database, run the separate data backfill in `scripts/backfill-legacy-members.sql` once to retain its existing members. Schema migrations preserve existing data.
 
 The interface supports English and German. It uses the first supported browser language, defaults to English, and remembers an explicit choice from the header. The starter categories follow the interface language. User-entered names and nominations are displayed as written.
@@ -14,7 +16,7 @@ Participants see only the current menu step: **Nomination**, **Voting**, or **Th
 
 The host chooses categories with entries, sets **Votes per person** for each selected category, and starts voting with a deadline in local time. One vote is the default. Each vote goes to a different entry, and members can change their picks until the deadline. Starting voting closes nominations and locks the limits.
 
-After voting ends, the host can present results privately and share them with everyone. The presentation reveals the available podium places from third to first. Entries tied on votes share a place, and the next rank accounts for all tied entries. The stage plays a drumroll while waiting for a reveal, with confetti for third and second place and fireworks for first. Press Space to reveal the next place or move to the next category. Enter also reveals a place. Use the arrow keys to change categories and Escape to leave. The stage includes sound and fullscreen controls.
+After voting ends, the host can present results privately and share them with everyone. The presentation reveals the available podium places from third to first. Entries tied on votes share a place and appear on successive screens. Long nominations use as many pages as the text needs. The stage plays a drumroll while waiting for a reveal, with confetti for third and second place and fireworks for first. Press Space or Enter to advance through results. Use the arrow keys to navigate and Escape to leave. The top-right controls include sound, exit, and fullscreen.
 
 All dialogs render validation and request errors inside the native modal, where they remain visible above its backdrop. Nomination drafts are preserved after errors.
 
@@ -37,6 +39,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_cooing_shriek.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_outgoing_solo.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_stiff_shatterstar.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0004_magenta_calypso.sql
 npm run dev
 ```
 
@@ -95,6 +98,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0001_cooing_shriek.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0002_outgoing_solo.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0003_stiff_shatterstar.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0004_magenta_calypso.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/friendship-tests --ip 127.0.0.1 --inspector-port 0 --port 8788
 ```
 

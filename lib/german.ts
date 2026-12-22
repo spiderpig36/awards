@@ -31,6 +31,7 @@ export const german: Record<string, string> = {
   "How it works": "So funktioniert’s",
   "Join Friendship Awards": "Bei den Friendship Awards mitmachen",
   "Toggle navigation": "Navigation ein- oder ausblenden",
+  "Close navigation": "Navigation schließen",
   "Your account": "Dein Konto",
   "Sign in": "Anmelden",
   "We couldn't load the ceremony.":
@@ -325,6 +326,21 @@ export const german: Record<string, string> = {
   "Mute drumroll": "Trommelwirbel stummschalten",
   "Exit presentation": "Präsentation verlassen",
   "Space to advance": "Weiter mit der Leertaste",
+  "Previous page": "Vorherige Seite",
+  "Next page": "Nächste Seite",
+  "Previous nominee": "Vorherige Nominierung",
+  "Next nominee": "Nächste Nominierung",
+  "Nominee {current} of {total}": "Nominierung {current} von {total}",
+  "Page {current} of {total}": "Seite {current} von {total}",
+  "Delete award": "Award löschen",
+  "Delete {award}?": "{award} löschen?",
+  "This permanently deletes the award, its nominations, votes, and invitations.":
+    "Der Award, seine Nominierungen, Stimmen und Einladungen werden dauerhaft gelöscht.",
+  "Keep award": "Award behalten",
+  "Deleting…": "Wird gelöscht …",
+  "Award deleted.": "Der Award wurde gelöscht.",
+  "Select the award you want to delete and try again.":
+    "Wähle den Award aus, den du löschen möchtest, und versuche es erneut.",
   " · Tie": " · Gleichstand",
   "No votes were cast": "Es wurden keine Stimmen abgegeben",
   "There are no categories to present":

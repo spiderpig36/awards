@@ -44,6 +44,7 @@ import {
   LoaderCircle,
   Menu,
   Link2,
+  Trash2,
 } from "lucide-react";
 import {
   STARTERS,
@@ -321,6 +322,8 @@ export default function Awards() {
     null,
   );
   const [mobile, setMobile] = useState(false);
+  const mobileMenuButton = useRef<HTMLButtonElement>(null);
+  const mobileCloseButton = useRef<HTMLButtonElement>(null);
   const [theme, setTheme] = useState(0);
   const [categoryType, setCategoryType] = useState("text");
   const [inviteUrl, setInviteUrl] = useState("");
@@ -328,6 +331,7 @@ export default function Awards() {
   const [adminIds, setAdminIds] = useState<string[]>([]);
   const [presentation, setPresentation] = useState<{
     drumroll: Drumroll | null;
+    awardId: number;
   } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [loadError, setLoadError] = useState("");
@@ -337,8 +341,17 @@ export default function Awards() {
    * @throws Error When the state cannot be fetched.
    */
   const refresh = useCallback(async () => {
-    const query = selectionQuery(window.location.search);
-    const response = await fetch(`/api/state${query}`, { cache: "no-store" });
+    let query = selectionQuery(window.location.search);
+    let response = await fetch(`/api/state${query}`, { cache: "no-store" });
+    if (selectionQuery(window.location.search) !== query) return;
+    if (
+      response.status === 404 &&
+      query === `?award=${previousAward.current}`
+    ) {
+      clearAwardSelection();
+      query = "";
+      response = await fetch("/api/state", { cache: "no-store" });
+    }
     const state = (await response.json()) as AppState & { error?: string };
     if (!response.ok)
       throw new Error(state.error ?? "The ceremony could not be loaded.");
@@ -394,6 +407,9 @@ export default function Awards() {
     const timer = setTimeout(() => setNotice(null), 5000);
     return () => clearTimeout(timer);
   }, [notice]);
+  useEffect(() => {
+    if (mobile) mobileCloseButton.current?.focus();
+  }, [mobile]);
   useEffect(() => {
     if (data.ceremony?.phase === "nominations")
       setAdminIds((existing) =>
@@ -504,6 +520,7 @@ export default function Awards() {
    */
   function launch(name: string, category?: Category) {
     setNotice(null);
+    setMobile(false);
     if (category) {
       setSelected(category);
     } else if (name === "entry") {
@@ -513,6 +530,12 @@ export default function Awards() {
     if (!data.user && !["help", "login", "signup", "join-link"].includes(name))
       setModal("login");
     else setModal(name);
+  }
+
+  /** Closes the mobile drawer and returns focus to its trigger. */
+  function closeMobileNavigation() {
+    setMobile(false);
+    mobileMenuButton.current?.focus();
   }
 
   /** Registers or signs in an account, retaining its invitation destination.
@@ -684,12 +707,34 @@ export default function Awards() {
       setModal("");
   }
 
+  /** Deletes the selected award after confirmation and reloads the award chooser or next award.
+   * @returns Resolves after deletion and state refresh.
+   */
+  async function deleteSelectedAward() {
+    const awardId = data.ceremony?.id;
+    if (!awardId || !admin) return;
+    if (
+      await run(async () => {
+        await api("admin/delete", { awardId });
+        clearAwardSelection();
+        setSelected(null);
+        setAdminIds([]);
+        setFiles([]);
+        setMobile(false);
+      }, "Award deleted.")
+    ) {
+      setModal("");
+    }
+  }
+
   /** Prepares the drumroll from the launch gesture and opens the stage after refreshing results.
    * @returns Resolves after data has refreshed.
    */
   async function startPresentation() {
+    const awardId = data.ceremony?.id;
+    if (!awardId) return;
     const drumroll = createDrumroll();
-    if (await run(async () => {}, "")) setPresentation({ drumroll });
+    if (await run(async () => {}, "")) setPresentation({ drumroll, awardId });
     else drumroll?.close();
   }
 
@@ -699,6 +744,11 @@ export default function Awards() {
     setPresentation(null);
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   }, [presentation]);
+
+  useEffect(() => {
+    if (presentation && presentation.awardId !== data.ceremony?.id)
+      closePresentation();
+  }, [presentation, data.ceremony?.id, closePresentation]);
 
   /** Renders an entry with its media and ballot action.
    * @param entry Nomination to display.
@@ -799,7 +849,7 @@ export default function Awards() {
     );
   }
 
-  if (presentation) {
+  if (presentation && presentation.awardId === data.ceremony?.id) {
     return (
       <CeremonyPresentation
         name={data.ceremony?.name ?? "Friendship Awards"}
@@ -830,14 +880,30 @@ export default function Awards() {
           />
         ) : (
           <>
-            <aside className={`sidebar ${mobile ? "mobile-open" : ""}`}>
-              <a
-                className="wordmark"
-                href="/"
-                aria-label={t("Friendship Awards home")}
-              >
-                <Sparkles size={25} /> <span>Friendship Awards</span>
-              </a>
+            <aside
+              className={`sidebar ${mobile ? "mobile-open" : ""}`}
+              id="award-navigation"
+              onKeyDown={(event) => {
+                if (mobile && event.key === "Escape") closeMobileNavigation();
+              }}
+            >
+              <div className="sidebar-heading">
+                <a
+                  className="wordmark"
+                  href="/"
+                  aria-label={t("Friendship Awards home")}
+                >
+                  <Sparkles size={25} /> <span>Friendship Awards</span>
+                </a>
+                <button
+                  className="icon-button mobile-nav-close"
+                  ref={mobileCloseButton}
+                  aria-label={t("Close navigation")}
+                  onClick={closeMobileNavigation}
+                >
+                  <X size={20} />
+                </button>
+              </div>
               <div className="ceremony-selector">
                 <div className="ceremony-icon">
                   <Trophy size={20} />
@@ -851,7 +917,7 @@ export default function Awards() {
                   {admin && <span>{t("You organize this ceremony")}</span>}
                   <button
                     className="text-button"
-                    onClick={() => setModal("awards")}
+                    onClick={() => launch("awards")}
                   >
                     {t("Your awards")}
                   </button>
@@ -912,14 +978,14 @@ export default function Awards() {
                 </>
               )}
               <div className="sidebar-bottom">
-                <button className="nav-item" onClick={() => setModal("help")}>
+                <button className="nav-item" onClick={() => launch("help")}>
                   <CircleHelp size={19} />
                   <span>{t("How it works")}</span>
                 </button>
                 {data.user ? (
                   <button
                     className="account-button"
-                    onClick={() => setModal("account")}
+                    onClick={() => launch("account")}
                   >
                     <span className="avatar">
                       {data.user.name.slice(0, 1).toUpperCase()}
@@ -940,12 +1006,22 @@ export default function Awards() {
                 )}
               </div>
             </aside>
+            {mobile && (
+              <div
+                className="mobile-nav-backdrop"
+                aria-hidden="true"
+                onClick={closeMobileNavigation}
+              />
+            )}
             <div className="workspace">
               <header className="topbar">
                 <div className="breadcrumbs">
                   <button
                     className="icon-button mobile-menu"
                     aria-label={t("Toggle navigation")}
+                    aria-controls="award-navigation"
+                    aria-expanded={mobile}
+                    ref={mobileMenuButton}
                     onClick={() => setMobile(!mobile)}
                   >
                     <Menu size={21} />
@@ -1723,6 +1799,15 @@ export default function Awards() {
                         )}
                       </div>
                     )}
+                    <div className="admin-delete-actions">
+                      <button
+                        className="button secondary delete-award-link"
+                        disabled={busy}
+                        onClick={() => launch("delete-award")}
+                      >
+                        <Trash2 size={16} /> {t("Delete award")}
+                      </button>
+                    </div>
                   </>
                 )}
                 <footer className="page-footer">
@@ -2444,9 +2529,45 @@ export default function Awards() {
             </div>
           </Modal>
         )}
+        {modal === "delete-award" && admin && data.ceremony && (
+          <Modal
+            title={t("Delete {award}?", { award: data.ceremony.name })}
+            close={() => !busy && setModal("")}
+          >
+            <p className="modal-description">
+              {t(
+                "This permanently deletes the award, its nominations, votes, and invitations.",
+              )}
+            </p>
+            <div className="button-row">
+              <button
+                className="button secondary"
+                disabled={busy}
+                onClick={() => setModal("")}
+              >
+                {t("Keep award")}
+              </button>
+              <button
+                className="button delete-award-confirm"
+                disabled={busy}
+                onClick={deleteSelectedAward}
+              >
+                {busy ? t("Deleting…") : t("Delete award")}
+              </button>
+            </div>
+          </Modal>
+        )}
       </div>
     </ModalNoticeContext.Provider>
   );
+}
+
+/** Clears a removed ceremony from the browser URL so refresh can select a remaining award. */
+function clearAwardSelection() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("award");
+  url.searchParams.delete("invite");
+  history.replaceState({}, "", url);
 }
 
 /** Formats a timestamp for a browser-local datetime input.

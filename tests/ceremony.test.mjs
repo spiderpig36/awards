@@ -619,8 +619,33 @@ async function ceremonyLifecycle() {
   assert.equal((await member.request("state")).ceremony.canManage, false);
   member.select(memberAward.ceremonyId);
   assert.equal((await member.request("state")).ceremony.canManage, true);
+  member.select(awardId);
+  await member.request("admin/delete", { awardId }, 403);
+  await host.request("admin/delete", { awardId: memberAward.ceremonyId }, 400);
+  const deleteReplies = await Promise.all([
+    host.request("admin/delete", { awardId }, [200, 404]),
+    host.request("admin/delete", { awardId }, [200, 404]),
+  ]);
+  assert.equal(deleteReplies.filter((reply) => reply.ok).length, 1);
+  assert.equal(
+    (await host.request("state", undefined, 404)).error,
+    "This ceremony could not be found.",
+  );
+  await member.request("state", undefined, 404);
+  assert.equal((await member.media(image.id)).status, 404);
+  assert.equal((await host.media(video.id)).status, 404);
+  guest.invite(invitation.url);
+  await guest.request("state", undefined, 404);
+  member.select(memberAward.ceremonyId);
+  assert.equal((await member.request("state")).entries.length, 2);
+  host.select(null);
+  assert.equal((await host.request("state")).ceremonies.length, 0);
+  assert.equal(
+    (await secondHost.request("state")).ceremony.id,
+    second.ceremonyId,
+  );
   console.log(
-    "Automatic closure, private results, shared ties, password login, and ceremony-specific admin roles passed.",
+    "Automatic closure, private results, shared ties, password login, and award deletion checks passed.",
   );
 }
 

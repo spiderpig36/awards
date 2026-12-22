@@ -133,6 +133,9 @@ export const assets = sqliteTable("assets", {
   type: text().notNull(),
   size: integer().notNull(),
 });
+export const awardMediaDeletions = sqliteTable("award_media_deletions", {
+  id: text().primaryKey(),
+});
 export const votes = sqliteTable(
   "votes",
   {

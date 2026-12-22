@@ -1775,23 +1775,26 @@ h3 {
   font-size: 14px;
   margin: 9px 0 15px;
 }
-.mobile-menu {
+.mobile-menu,
+.mobile-nav-close,
+.mobile-nav-backdrop {
   display: none;
 }
 .presentation {
   position: fixed;
   inset: 0;
   z-index: 80;
-  overflow: auto;
+  height: 100dvh;
+  overflow: clip;
   background: #21192b;
   color: #f6edf9;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   isolation: isolate;
 }
-.presentation:before {
+.stage-lighting::before {
   content: "";
-  position: fixed;
+  position: absolute;
   width: 750px;
   height: 750px;
   border-radius: 50%;
@@ -1800,9 +1803,9 @@ h3 {
   right: -250px;
   z-index: -1;
 }
-.presentation:after {
+.stage-lighting::after {
   content: "✳";
-  position: fixed;
+  position: absolute;
   font-size: 350px;
   color: #9d79b00a;
   bottom: -150px;
@@ -1813,73 +1816,144 @@ h3 {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 29px 40px;
-  gap: 20px;
+  padding: max(8px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right)) 8px
+    max(12px, env(safe-area-inset-left));
+  gap: 12px;
 }
 .presentation .wordmark {
   color: #cbb4dc;
+  min-width: 0;
 }
-.ghost {
-  color: #b79ac9;
-  border: 1px solid #8b6da53a;
-  background: #9f7eb510;
-}
-.presentation-content {
-  text-align: center;
-  flex: 1;
+.presentation-actions,
+.presentation-navigation {
   display: flex;
   align-items: center;
-  flex-direction: column;
-  justify-content: center;
-  padding: 30px 50px;
+  gap: clamp(4px, 1vw, 12px);
 }
-.presentation-content > .eyebrow {
-  color: #ac8fbe;
-  font-size: 14px;
+.presentation-actions .icon-button {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
 }
-.presentation-content > h1 {
+.presentation .ghost {
+  color: #e4cbf1;
+  border: 1px solid #9778b069;
+  background: #9f7eb510;
+}
+.presentation .button {
+  padding: 8px clamp(8px, 1.2vw, 16px);
+  font-size: clamp(12px, 1.5vw, 15px);
+  min-height: 38px;
+  text-align: center;
+}
+.presentation-content {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  justify-items: center;
+  gap: clamp(4px, 1.4dvh, 16px);
+  padding: 4px clamp(12px, 3vw, 44px) clamp(6px, 1.8dvh, 20px);
+  text-align: center;
+}
+.presentation-heading {
+  justify-self: start;
+  text-align: left;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.presentation-heading > .eyebrow {
+  color: #cfb5dd;
+  font-size: clamp(9px, min(1.7dvh, 2.8vw), 13px);
+  margin-bottom: 4px;
+}
+.presentation-heading > h1 {
   font-family: Georgia, serif;
   font-weight: 400;
-  font-size: clamp(30px, 4vw, 60px);
-  letter-spacing: -1px;
-  margin-top: 10px;
-  line-height: 1.3;
+  font-size: clamp(17px, min(5.8dvh, 5vw), 58px);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
 }
-.presentation-line {
-  height: 1px;
-  width: 90px;
-  background: #a888bb;
-  margin: 30px 0 10px;
+.presentation-result {
+  width: min(100%, 1080px);
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+.presentation-waiting,
+.winner-reveal,
+.winner {
+  display: grid;
+  min-height: 0;
+  min-width: 0;
+}
+.presentation-waiting {
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  align-items: center;
+}
+.presentation-waiting > h2 {
+  color: #ead5f4;
+  font-size: clamp(16px, 3dvh, 25px);
+  padding: 4px;
 }
 .presentation-trophy {
-  height: 250px;
-  width: 250px;
+  width: min(100%, 290px);
+  height: 100%;
+  max-height: 290px;
 }
 .reveal-button {
   background: #d8bdea;
   color: #4d375d;
   border: 1px solid #e7cff5;
-  font-size: 14px;
-  padding: 15px 26px;
 }
 .presentation-controls {
-  display: flex;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 30px;
-  padding: 30px 20px;
+  gap: 8px;
+  padding: 8px max(12px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: #21192bee;
+  border-top: 1px solid #9f7db512;
 }
-.presentation-controls > span {
-  font-size: 12px;
+.presentation-navigation {
+  grid-column: 2;
+  justify-content: center;
+  min-width: 0;
+}
+.presentation-position,
+.presentation-shortcut {
   color: #c9acd9;
+  font-size: clamp(10px, 1.3vw, 13px);
 }
-.presentation-controls .icon-button {
-  color: #b79ac9;
+.presentation-position {
+  grid-column: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+}
+.presentation-position:empty {
+  display: none;
+}
+.presentation-shortcut {
+  grid-column: 3;
+  text-align: right;
 }
 .winner-reveal {
   --place-color: #e5c981;
-  padding: 16px 0;
-  animation: reveal 0.7s ease both;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  animation: stage-reveal 0.45s ease both;
+}
+@keyframes stage-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 .winner-reveal[data-place="2"] {
   --place-color: #e3edfa;
@@ -1891,42 +1965,125 @@ h3 {
 .winner-name {
   font-family: Georgia, serif;
   font-weight: 400;
-  line-height: 1.2;
+  line-height: 1.15;
   overflow-wrap: anywhere;
 }
 .winner-place {
   color: var(--place-color);
-  font-size: clamp(36px, 5.8vw, 76px);
+  font-size: clamp(22px, min(8dvh, 7vw), 76px);
   letter-spacing: -0.03em;
 }
 .winner-vote-count {
   color: #e4cdef;
-  font-size: clamp(14px, 1.7vw, 20px);
-  margin: 4px 0 22px;
+  font-size: clamp(12px, 2.6dvh, 20px);
+  margin: 2px 0 clamp(5px, 1.8dvh, 16px);
+}
+.winner {
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: clamp(4px, 1.6dvh, 16px);
 }
 .winner-name {
   color: #f6edf9;
-  font-size: clamp(25px, 3.5vw, 46px);
+  font-size: clamp(17px, min(4.6dvh, 5.5vw), 46px);
 }
 .winner-title {
   color: #dfc7ed;
-  font-size: clamp(14px, 2vw, 18px);
-  margin-top: 6px;
+  font-size: clamp(12px, 2.6dvh, 18px);
+  line-height: 1.25;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
 }
-.winner {
-  margin-bottom: 22px;
+.winner-body {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
 }
-.winner:last-child {
-  margin-bottom: 0;
+.winner-body.has-caption {
+  grid-template-rows: minmax(0, 1fr) minmax(0, 30%);
+  gap: clamp(4px, 1.5dvh, 14px);
 }
-.winner img,
-.winner video {
+.winner-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+.winner-media img,
+.winner-media video {
   display: block;
-  max-width: min(100%, 640px);
-  max-height: min(29dvh, 360px);
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
   border-radius: 10px;
-  margin: 12px auto 0;
+}
+.winner-quote {
+  width: min(100%, 75ch);
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  justify-self: center;
+  overflow: clip;
+}
+.winner-quote blockquote {
+  height: 100%;
+  margin: 0;
+  column-count: 1;
+  column-fill: auto;
+  column-gap: 0;
+  color: #eadcf1;
+  font-size: clamp(13px, min(3dvh, 4.2vw), 24px);
+  line-height: 1.32;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.text-result .winner-quote blockquote {
+  color: #fff0fb;
+  font-family: Georgia, serif;
+  font-size: clamp(20px, min(5.5dvh, 6vw), 46px);
+  line-height: 1.24;
+}
+@media (max-width: 760px) {
+  .presentation-controls {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+  }
+  .presentation-position {
+    grid-row: 2;
+    grid-column: 1;
+  }
+  .presentation-navigation {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+  .presentation-shortcut {
+    grid-row: 2;
+    grid-column: 2;
+  }
+}
+@media (max-width: 500px) {
+  .presentation .wordmark > svg,
+  .presentation-exit > span,
+  .presentation-secondary > span {
+    display: none;
+  }
+  .presentation .wordmark {
+    font-size: 14px;
+  }
+}
+.admin-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 16px 0 0;
+}
+.button.delete-award-link {
+  color: #982f54;
+  border-color: #e9bed0;
+}
+.button.delete-award-confirm {
+  color: #fff;
+  background: #982f54;
 }
 .spin {
   animation: spin 1.2s linear infinite;
@@ -2191,21 +2348,53 @@ h3 {
 @media (max-width: 760px) {
   .sidebar {
     transform: translateX(-100%);
-    transition: transform 0.2s;
-    width: 244px;
+    visibility: hidden;
+    transition:
+      transform 0.2s,
+      visibility 0.2s;
+    width: min(280px, calc(100vw - 44px));
     box-shadow: 15px 0 40px #35223c20;
     padding-top: 25px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .sidebar.mobile-open {
     transform: translateX(0);
+    visibility: visible;
+  }
+  .sidebar-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .mobile-nav-close {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+  }
+  .mobile-nav-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    display: block;
+    background: #21192b73;
+  }
+  .sidebar .nav-item {
+    min-height: 44px;
   }
   .workspace {
     margin-left: 0;
   }
   .mobile-menu {
     display: flex;
+    width: 44px;
+    height: 44px;
   }
   .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
     height: 65px;
     padding: 0 20px;
   }
@@ -2290,27 +2479,6 @@ h3 {
   }
   .admin-panel {
     padding: 23px;
-  }
-  .presentation-top {
-    padding: 20px;
-  }
-  .presentation-top > .button {
-    font-size: 12px;
-  }
-  .presentation-controls {
-    gap: 13px;
-    flex-wrap: wrap;
-  }
-  .presentation-controls > span {
-    order: 4;
-    flex-basis: 100%;
-    text-align: center;
-  }
-  .presentation-content {
-    padding: 20px;
-  }
-  .presentation .wordmark {
-    font-size: 16px;
   }
   .hero-art-caption {
     display: none;
@@ -2705,34 +2873,6 @@ h3 {
   .ceremony-ready > p {
     line-height: 1.8;
   }
-  .presentation-content > h1 {
-    font-size: 33px;
-  }
-  .presentation-content > .eyebrow {
-    font-size: 12px;
-    line-height: 1.8;
-  }
-  .presentation-top .wordmark > svg {
-    width: 18px;
-  }
-  .presentation-top > .button {
-    font-size: 12px;
-    padding: 9px;
-  }
-  .presentation-top {
-    gap: 10px;
-    padding: 17px 14px;
-  }
-  .presentation-top .wordmark {
-    font-size: 14px;
-  }
-  .presentation-trophy {
-    height: 230px;
-    width: 230px;
-  }
-  .reveal-button {
-    font-size: 14px;
-  }
   .account-profile {
     gap: 12px;
   }
@@ -3050,18 +3190,6 @@ h3 {
   .entry-text {
     font-size: 16px;
   }
-  .presentation-top .wordmark {
-    font-size: 14px;
-  }
-  .presentation-top > .button {
-    font-size: 12px;
-  }
-  .presentation-top .wordmark > svg {
-    display: none;
-  }
-  .presentation-controls > span {
-    font-size: 12px;
-  }
   .badge.phase-badge {
     font-size: 12px;
   }
@@ -3203,101 +3331,6 @@ h3 {
     min-height: 430px;
   }
 }
-.presentation {
-  height: 100dvh;
-  overflow: hidden;
-}
-.presentation-top,
-.presentation-controls {
-  flex-shrink: 0;
-}
-.presentation-content {
-  min-height: 0;
-  overflow: auto;
-  justify-content: flex-start;
-  padding-top: 25px;
-  padding-bottom: 15px;
-}
-.presentation-controls {
-  padding: 19px 20px;
-  background: #21192bee;
-  border-top: 1px solid #9f7db512;
-}
-.presentation-line {
-  margin: 22px 0 10px;
-}
-.presentation-trophy {
-  margin-top: auto;
-}
-.reveal-button {
-  margin-bottom: auto;
-}
-.presentation-content > .eyebrow {
-  flex-shrink: 0;
-}
-.presentation-content > h1 {
-  flex-shrink: 0;
-}
-.presentation-line {
-  flex-shrink: 0;
-}
-
-.presentation-content.has-media {
-  padding-top: 8px;
-}
-.presentation-content.has-media > h1 {
-  font-size: clamp(26px, 4vw, 44px);
-  line-height: 1.15;
-  margin-top: 4px;
-}
-.has-media .presentation-line {
-  margin: 10px 0 4px;
-}
-.has-media .winner-reveal {
-  padding: 5px 0;
-}
-.has-media .winner-place {
-  font-size: clamp(34px, 5vw, 64px);
-}
-.has-media .winner-vote-count {
-  margin: 2px 0 8px;
-}
-.has-media .winner-name {
-  font-size: clamp(23px, 3vw, 36px);
-}
-
-.presentation-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.presentation-actions .icon-button {
-  width: 40px;
-  height: 40px;
-  color: #e4cbf1;
-}
-.presentation-actions .button {
-  white-space: nowrap;
-}
-.presentation-result {
-  width: min(100%, 900px);
-  margin: auto 0;
-}
-.presentation-result > h2 {
-  color: #ead5f4;
-  font-weight: 500;
-}
-.winner blockquote {
-  color: #eadcf1;
-  max-width: 65ch;
-  margin: 16px auto 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.presentation-controls .reveal-button {
-  margin: 0;
-  flex-shrink: 0;
-}
 .stage-lighting,
 .stage-celebration {
   position: absolute;
@@ -3355,7 +3388,7 @@ h3 {
   height: 11px;
   background: var(--color);
   border-radius: 1px;
-  animation: stage-confetti-fall 1.85s var(--delay) both;
+  animation: stage-confetti-fall 1.85s var(--delay) infinite both;
 }
 .stage-confetti span:nth-child(3n) {
   width: 7px;
@@ -3383,6 +3416,7 @@ h3 {
   }
 }
 .firework-burst {
+  --firework-cycle: 3.2s;
   position: absolute;
   top: var(--y);
   left: var(--x);
@@ -3400,39 +3434,44 @@ h3 {
   content: "";
   width: 3px;
   height: 20px;
-  animation: firework-rise 0.42s var(--delay) ease-out both;
+  animation: firework-rise var(--firework-cycle) var(--delay) ease-out infinite
+    both;
 }
 .firework-burst span {
   width: 9px;
   height: 3px;
-  animation: firework-bloom 1.12s calc(var(--delay) + 0.42s) ease-out both;
+  animation: firework-bloom var(--firework-cycle) var(--delay) ease-out infinite
+    both;
 }
 @keyframes firework-rise {
   from {
     opacity: 0;
     transform: translateY(70vh);
   }
-  14%,
-  90% {
+  4%,
+  12% {
     opacity: 0.9;
   }
-  to {
+  14%,
+  100% {
     opacity: 0;
     transform: translateY(0);
   }
 }
 @keyframes firework-bloom {
-  from {
+  0%,
+  14% {
     opacity: 0;
     transform: rotate(var(--angle)) translateX(0) scaleX(0.4);
   }
-  12% {
+  19% {
     opacity: 1;
   }
-  60% {
+  37% {
     opacity: 0.85;
   }
-  to {
+  56%,
+  100% {
     opacity: 0;
     transform: rotate(var(--angle)) translateX(var(--distance)) scaleX(0.5);
   }
@@ -3449,22 +3488,6 @@ h3 {
     animation: none;
   }
 }
-@media (max-width: 600px) {
-  .presentation-top {
-    gap: 8px;
-  }
-  .presentation-actions .button,
-  .presentation-controls > .button {
-    padding: 9px 12px;
-    font-size: 12px;
-  }
-  .presentation-controls .reveal-button {
-    order: -1;
-    flex-basis: 100%;
-    justify-content: center;
-  }
-}
-
 .wordmark {
   font-size: 17px;
   letter-spacing: -0.7px;
@@ -4076,12 +4099,6 @@ h3 {
   outline: 2px solid #8b68a7;
   outline-offset: 2px;
 }
-.presentation .language-select {
-  color: #f0dff8;
-  border-color: #9778b069;
-  background: #382747;
-  color-scheme: dark;
-}
 @media (max-width: 650px) {
   .intro-header {
     gap: 10px;
@@ -4098,10 +4115,84 @@ h3 {
     white-space: nowrap;
   }
   .nomination-overview + .ceremony-strip .step-connector {
-    width: 12px;
+    display: none;
   }
-  .presentation-actions {
+  .nomination-overview + .ceremony-strip .strip-steps {
+    gap: 7px;
+  }
+  .nomination-overview
+    + .ceremony-strip
+    .strip-steps
+    > span:not(.step-connector) {
+    font-size: 11px;
+  }
+  .nomination-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .nomination-actions .button {
+    justify-content: center;
+    min-height: 44px;
+    white-space: normal;
+    text-align: center;
+  }
+  .category-toolbar .tabs {
+    max-width: 100%;
     flex-wrap: wrap;
-    justify-content: flex-end;
+  }
+  .category-toolbar .tabs button,
+  .category-toolbar .search,
+  .category-toolbar .select-wrap select,
+  .category-bottom > button,
+  .detail-info > .button {
+    min-height: 44px;
+  }
+  .category-toolbar .search input,
+  .modal .field > input,
+  .modal .field > textarea,
+  .modal .form-select select {
+    font-size: 16px;
+  }
+  .category-toolbar .search {
+    min-width: 0;
+  }
+  .modal,
+  .modal.wide {
+    width: calc(100vw - 16px);
+    max-height: calc(
+      100dvh - max(16px, env(safe-area-inset-top) + env(safe-area-inset-bottom))
+    );
+    overscroll-behavior: contain;
+    scroll-padding-top: 72px;
+  }
+  .modal-inner {
+    padding: 10px 16px 20px;
+  }
+  .modal-heading {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    align-items: center;
+    background: #fff;
+  }
+  .modal-heading .icon-button {
+    width: 44px;
+    height: 44px;
+    margin: 0;
+  }
+  .modal-notice {
+    position: relative;
+  }
+  .modal .stack-form > .button,
+  .entry-bottom > .button {
+    min-height: 44px;
+  }
+  .entry-bottom {
+    flex-wrap: wrap;
+  }
+  .entry-bottom > .button {
+    width: 100%;
+    justify-content: center;
   }
 }
