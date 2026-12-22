@@ -28,6 +28,39 @@ The link previews only the ceremony name while signed out, with **Create account
 
 Invitation tokens are random, stored as SHA-256 hashes, and can only be created by that ceremony's admin. A link is reusable so it can be shared with the group. The public preview never exposes nominations or ballots. Only Settings for the active ceremony can generate its links.
 
+## Release and deploy a new version
+
+[Production](https://awards.nic-dorner.ch) runs the standalone Node container with SQLite and private uploads on a persistent volume. Publishing an image and deploying it are separate steps. You can deploy a published version without pushing to the infrastructure repository.
+
+### 1. Publish the image
+
+Commit and push the changes you want to release to `main`. Pull requests and pushes to `main` build the Docker image and run the tests. Once the checks pass, choose an unused stable tag in the form `vMAJOR.MINOR.PATCH`. The following example uses `v0.1.1`.
+
+```sh
+git switch main
+git pull --ff-only origin main
+git log -1 --oneline
+```
+
+Check that the displayed commit is the one you want, then tag it and push the tag. Uncommitted edits are excluded. The tag supplies the image version, so you can leave `package.json` unchanged.
+
+```sh
+git tag -a v0.1.1 -m "Release Awards 0.1.1"
+git push origin v0.1.1
+```
+
+Wait for [Test and release Awards](https://github.com/spiderpig36/awards/actions/workflows/release.yml) to finish. It tests the container, publishes `ghcr.io/spiderpig36/awards:0.1.1` and records its full image reference with a SHA-256 digest in [GitHub Releases](https://github.com/spiderpig36/awards/releases). Use a new tag for fixes to an already published version.
+
+### 2. Deploy the release in Argo CD
+
+1. From the infrastructure checkout, run `.venv/bin/python scripts/infra.py tunnel argocd` and keep the terminal open.
+2. Open [Argo CD](https://localhost:8443), select **awards**, and open **Details → Parameters → Kustomize images**. Save a copy of the current image reference for rollback. Keep the Git target revision on `main`.
+3. Set the image named `awards` to the full reference from the new GitHub Release, including its digest. Replace the entire old reference. For example, the tag-only override is `awards=ghcr.io/spiderpig36/awards:0.1.1`. If the override is missing, add it under `spec.source.kustomize.images` in the Application YAML.
+4. Save the Application. Automatic sync starts the rollout. The single app pod briefly stops while the replacement opens the same volume and applies pending database migrations.
+5. Wait for **Synced** and **Healthy**. Verify the running image, check that [the health endpoint](https://awards.nic-dorner.ch/api/health) returns `{"status":"ok"}`, and open the app. Close the tunnel with Ctrl+C.
+
+To roll back, restore the previous full image reference in Argo CD and repeat the health checks. An image rollback leaves database migrations and uploads in place. Check schema compatibility before reverting.
+
 ## Local development
 
 Requires Node 22.13 or newer.
