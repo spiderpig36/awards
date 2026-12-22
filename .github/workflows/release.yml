@@ -29,7 +29,7 @@ jobs:
         run: |
           docker build --label "org.opencontainers.image.source=https://github.com/spiderpig36/awards" --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" -t awards:ci .
           docker run -d --name awards -p 127.0.0.1:8788:3000 --tmpfs /data:uid=1000,gid=1000 -e PUBLIC_BASE_URL=http://127.0.0.1:8788 awards:ci
-          curl --retry 12 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8788/api/health
+          curl --retry 12 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8788/api/health
           node --test tests/rules.test.mjs tests/ceremony.test.mjs
       - name: Log in to GHCR
         if: startsWith(github.ref, 'refs/tags/v')
