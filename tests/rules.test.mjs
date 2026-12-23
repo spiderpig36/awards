@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readApiResponse } from "../lib/api-response.ts";
 import { nominationError } from "../lib/nomination.ts";
 import { ceremonyViews } from "../lib/navigation.ts";
 import { invitationQuery, selectionQuery } from "../lib/invitations.ts";
-import { ceremonyPodium } from "../lib/podium.ts";
+import { ceremonyPodium, quotePageCount } from "../lib/podium.ts";
 
 /** Verifies required text, exact file counts, and matching media types. */
 function nominationRules() {
@@ -126,7 +127,49 @@ function podiumRules() {
   assert.deepEqual(ceremonyPodium([{ votes: 0 }, {}]), []);
 }
 
+/** Checks line overhang, fractional column widths, and measurements after paging. */
+function quotePagination() {
+  const column = { left: 230, width: 820.75 };
+  assert.equal(quotePageCount(column, { left: 234, width: 821 }), 1);
+  assert.equal(quotePageCount(column, { left: 1051, width: 8 }), 2);
+  assert.equal(
+    quotePageCount({ left: -590.75, width: column.width }, { left: 230, width: 8 }),
+    2,
+  );
+  assert.equal(quotePageCount(column, { left: 2200, width: 160 }), 3);
+}
+
+/** Verifies that upstream failures and API errors produce readable dialog messages.
+ * @returns Resolves when response parsing and error handling are verified.
+ */
+async function apiResponses() {
+  await assert.rejects(
+    readApiResponse(new Response("Payload Too Large", { status: 413 })),
+    /too large/,
+  );
+  await assert.rejects(
+    readApiResponse(
+      new Response("<html>Gateway failure</html>", { status: 502 }),
+    ),
+    /Please try again/,
+  );
+  await assert.rejects(
+    readApiResponse(
+      Response.json(
+        { error: "Each file must be 25 MB or smaller." },
+        { status: 413 },
+      ),
+    ),
+    /25 MB/,
+  );
+  assert.deepEqual(await readApiResponse(Response.json({ ok: true })), {
+    ok: true,
+  });
+}
+
+test("API errors stay readable for JSON and non-JSON responses", apiResponses);
 test("nomination format requirements", nominationRules);
 test("admins and participants see only active ceremony steps", phaseNavigation);
 test("invitation links preserve the correct ceremony", invitationLinks);
 test("ceremony podium reveals tied ranks from third to first", podiumRules);
+test("ceremony quotes advance without a blank final page", quotePagination);

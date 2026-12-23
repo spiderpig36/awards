@@ -224,7 +224,15 @@ export function field(
   return value.trim();
 }
 
-/** Reads the selected or an available joined ceremony and computes deadline closure.
+/** Names the award preference separately for each account on a shared browser.
+ * @param userId Signed-in account identifier.
+ * @returns Cookie name for the account's most recent award.
+ */
+export function awardCookieName(userId: string): string {
+  return `afterparty_award_${userId}`;
+}
+
+/** Resolves explicit links first, then prefers the saved award among joined ceremonies.
  * @param request Incoming request with an optional award query parameter.
  * @returns Selected ceremony, or null when the account has no ceremony.
  * @throws AppError When the ceremony identifier is invalid or missing.
@@ -245,9 +253,9 @@ export async function getCeremony(request: Request) {
     ? db().prepare("SELECT * FROM ceremony WHERE id=?").bind(Number(selected))
     : db()
         .prepare(
-          "SELECT c.* FROM ceremony c WHERE c.ownerId=? OR EXISTS(SELECT 1 FROM ceremony_members m WHERE m.ceremonyId=c.id AND m.userId=?) ORDER BY c.id DESC LIMIT 1",
+          "SELECT c.* FROM ceremony c WHERE c.ownerId=? OR EXISTS(SELECT 1 FROM ceremony_members m WHERE m.ceremonyId=c.id AND m.userId=?) ORDER BY (c.id=?) DESC, c.id DESC LIMIT 1",
         )
-        .bind(user.id, user.id);
+        .bind(user.id, user.id, cookie(request, awardCookieName(user.id)));
   const row = await query.first<{
     id: number;
     name: string;

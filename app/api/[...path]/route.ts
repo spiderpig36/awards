@@ -1,6 +1,7 @@
 import { env, waitUntil } from "cloudflare:workers";
 import {
   AppError,
+  awardCookieName,
   checkOrigin,
   cookie,
   createSession,
@@ -19,7 +20,11 @@ import {
   setCookie,
   token,
 } from "@/lib/server";
-import { nominationError } from "@/lib/nomination";
+import {
+  MAX_FILE_BYTES,
+  MAX_MULTIPART_BYTES,
+  nominationError,
+} from "@/lib/nomination";
 import { STARTERS, type Asset, type Category, type Entry } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -147,14 +152,33 @@ async function state(request: Request): Promise<Response> {
   for (const ballot of ballots) {
     (votesByCategory[ballot.categoryId] ??= []).push(ballot.entryId);
   }
+  const memberIds =
+    "SELECT userId FROM ceremony_members WHERE ceremonyId=? UNION SELECT ?";
+  const members = admin
+    ? (
+        await db()
+          .prepare(
+            `SELECT id, name FROM users WHERE id IN (${memberIds})
+             ORDER BY id=? DESC, name COLLATE NOCASE, id`,
+          )
+          .bind(ceremony.id, ceremony.ownerId, ceremony.ownerId)
+          .all<{ id: string; name: string }>()
+      ).results
+    : undefined;
   const stats = await db()
     .prepare(
       `SELECT
-    (SELECT COUNT(*) FROM users u WHERE u.id=? OR EXISTS(SELECT 1 FROM ceremony_members m WHERE m.userId=u.id AND m.ceremonyId=?)) AS members,
+    COALESCE(?, (SELECT COUNT(*) FROM (${memberIds}))) AS members,
     (SELECT COUNT(*) FROM entries e JOIN categories c ON c.id=e.categoryId WHERE COALESCE(c.ceremonyId,1)=?) AS entries,
     (SELECT COUNT(*) FROM votes v JOIN categories c ON c.id=v.categoryId WHERE COALESCE(c.ceremonyId,1)=?) AS votes`,
     )
-    .bind(ceremony.ownerId, ceremony.id, ceremony.id, ceremony.id)
+    .bind(
+      members?.length ?? null,
+      ceremony.id,
+      ceremony.ownerId,
+      ceremony.id,
+      ceremony.id,
+    )
     .first();
   const categoryList: Category[] = categories.map((category) => ({
     ...category,
@@ -166,7 +190,7 @@ async function state(request: Request): Promise<Response> {
       .filter(({ types }) => types.length === 1 && types[0] === "text")
       .map(({ id }) => id),
   );
-  return json({
+  const response = json({
     ...base,
     categories: categoryList,
     entries: entries.map((entry) => {
@@ -186,8 +210,20 @@ async function state(request: Request): Promise<Response> {
       };
     }),
     votes: votesByCategory,
+    members,
     stats,
   });
+  const preference = awardCookieName(user.id);
+  if (
+    !request.headers.has("X-Award-Poll") &&
+    cookie(request, preference) !== String(ceremony.id)
+  ) {
+    response.headers.set(
+      "Set-Cookie",
+      setCookie(request, preference, String(ceremony.id), 365 * 86400),
+    );
+  }
+  return response;
 }
 
 /** Streams an authorized upload, including byte-range playback for videos.
@@ -527,13 +563,13 @@ async function upload(request: Request): Promise<Response> {
   const user = await requireUser(request);
   await requirePhase(request, "nominations");
   await rateLimit(`upload:${user.id}`, 20);
-  if (Number(request.headers.get("content-length")) > 26 * 1024 * 1024)
+  if (Number(request.headers.get("content-length")) > MAX_MULTIPART_BYTES)
     throw new AppError("Each file must be 25 MB or smaller.", 413);
   const form = await request.formData();
   const file = form.get("file");
   if (!(file instanceof File) || file.size === 0)
     throw new AppError("Choose an image or video.");
-  if (file.size > 25 * 1024 * 1024)
+  if (file.size > MAX_FILE_BYTES)
     throw new AppError("Each file must be 25 MB or smaller.", 413);
   const type = mediaType(
     new Uint8Array(await file.slice(0, 32).arrayBuffer()),

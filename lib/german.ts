@@ -156,8 +156,6 @@ export const german: Record<string, string> = {
   "Winners are now visible to everyone.":
     "Die Gewinner sind jetzt für alle sichtbar.",
   "Share results with everyone": "Ergebnisse für alle freigeben",
-  "Big moments. Small trophies. Lasting memories.":
-    "Große Momente. Kleine Pokale. Bleibende Erinnerungen.",
   "Dismiss notification": "Mitteilung schließen",
   "Create your Friendship Awards.": "Erstelle deinen Friendship Award",
   "A new group, a new occasion, or another year of memories. You'll be the admin of this ceremony.":
@@ -168,7 +166,7 @@ export const german: Record<string, string> = {
   "Creating…": "Wird erstellt …",
   "Create award": "Award erstellen",
   "Join an Award": "Bei einem Award mitmachen",
-  "Create an award": "Award erstellen",
+  "Create an Award": "Award erstellen",
   "Join your friends.": "Bei deinen Freunden mitmachen",
   "Paste the invitation link your friend shared with you.":
     "Füge den Einladungslink ein, den du von deinen Freunden erhalten hast.",
@@ -322,8 +320,6 @@ export const german: Record<string, string> = {
     "Große Momente. Kleine Pokale. Bleibende Freundschaften.",
   Organizer: "Organisation",
   Participant: "Teilnahme",
-  "Enable drumroll": "Trommelwirbel einschalten",
-  "Mute drumroll": "Trommelwirbel stummschalten",
   "Exit presentation": "Präsentation verlassen",
   "Space to advance": "Weiter mit der Leertaste",
   "Previous page": "Vorherige Seite",
@@ -349,6 +345,9 @@ export const german: Record<string, string> = {
   Reveal: "Zeige",
   "Next category": "Nächste Kategorie",
   "Enter fullscreen": "Vollbild öffnen",
+  "Exit fullscreen": "Vollbild beenden",
+  "Fullscreen is unavailable in this browser.":
+    "In diesem Browser ist kein Vollbild verfügbar.",
   Language: "Sprache",
   "Voting comes next": "Als Nächstes folgt die Abstimmung",
   Nominee: "Nominiert",
@@ -526,6 +525,8 @@ export const german: Record<string, string> = {
   "Voting has already been started.": "Die Abstimmung wurde bereits gestartet.",
   "Invalid sign-in request.": "Ungültige Anmeldeanfrage.",
   "Please try again.": "Versuche es erneut.",
+  "The server rejected this request because it was too large.":
+    "Die Anfrage war zu groß und wurde vom Server abgelehnt.",
   "Something went wrong. Please try again.":
     "Ein Fehler ist aufgetreten. Versuche es erneut.",
   "The ceremony could not be loaded.":

@@ -46,6 +46,7 @@ export type AppState = {
     | null;
   categories: Category[];
   entries: Entry[];
+  members?: Pick<User, "id" | "name">[];
   votes: Record<string, string[]>;
   providers: { google: boolean; apple: boolean };
   linked: string[];

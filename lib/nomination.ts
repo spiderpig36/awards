@@ -1,5 +1,8 @@
 export type NominationKind = "text" | "image" | "video";
 
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+export const MAX_MULTIPART_BYTES = MAX_FILE_BYTES + 1024 * 1024;
+
 /** Validates a nomination's selected type, text, and exact media count.
  * @param allowedTypes Formats accepted by the category.
  * @param kind Selected nomination format.

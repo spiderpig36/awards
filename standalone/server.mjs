@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { extname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { env } from "./storage.mjs";
+import { MAX_MULTIPART_BYTES } from "../lib/nomination";
 import * as api from "../app/api/[...path]/route";
 import * as auth from "../app/auth/[...path]/route";
 
@@ -40,7 +41,7 @@ async function dispatch(input) {
   headers.set("cf-connecting-ip", forwarded || input.socket.remoteAddress);
   const init = { method: input.method, headers };
   if (input.method === "POST") {
-    const limit = path === "/api/upload" ? 26 * 1024 * 1024 : 32768;
+    const limit = path === "/api/upload" ? MAX_MULTIPART_BYTES : 32768;
     if (Number(headers.get("content-length")) > limit) return Response.json({ error: "Request too large" }, { status: 413 });
     let size = 0;
     const chunks = [];

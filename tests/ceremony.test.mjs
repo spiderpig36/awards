@@ -7,8 +7,14 @@ const origin = process.env.TEST_ORIGIN || "http://127.0.0.1:8788";
  * @returns Client with ceremony selection, API requests, and protected media access.
  */
 function client() {
-  let cookie = "";
+  const cookies = new Map();
   let selection = "";
+  /** Builds the request cookie header from the session and award preferences.
+   * @returns Cookie pairs retained by this browser.
+   */
+  function cookieHeader() {
+    return [...cookies.values()].join("; ");
+  }
   return {
     /** Selects a ceremony for subsequent requests.
      * @param id Ceremony identifier.
@@ -33,7 +39,7 @@ function client() {
       const response = await fetch(`${origin}/api/${path}${selection}`, {
         method: values === undefined ? "GET" : "POST",
         headers: {
-          Cookie: cookie,
+          Cookie: cookieHeader(),
           Origin: customOrigin,
           ...(values instanceof FormData
             ? {}
@@ -51,8 +57,12 @@ function client() {
         [expected].flat().includes(response.status),
         `${path}: ${JSON.stringify(result)}`,
       );
-      if (response.headers.has("set-cookie"))
-        cookie = response.headers.get("set-cookie").split(";")[0];
+      for (const header of response.headers.getSetCookie()) {
+        const pair = header.split(";")[0];
+        const name = pair.split("=")[0];
+        if (header.includes("Max-Age=0")) cookies.delete(name);
+        else cookies.set(name, pair);
+      }
       return result;
     },
     /** Reads an asset using this client's session.
@@ -62,7 +72,7 @@ function client() {
      */
     async media(id, headers = {}) {
       return fetch(`${origin}/api/media/${id}`, {
-        headers: { Cookie: cookie, ...headers },
+        headers: { Cookie: cookieHeader(), ...headers },
       });
     },
   };
@@ -70,9 +80,10 @@ function client() {
 
 /** Creates a multipart image or video fixture with the corresponding byte signature.
  * @param kind Fixture format.
+ * @param size Optional file size in bytes, including the signature.
  * @returns Multipart file upload.
  */
-function fileForm(kind = "image") {
+function fileForm(kind = "image", size) {
   const form = new FormData();
   const image = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==",
@@ -82,9 +93,11 @@ function fileForm(kind = "image") {
     "000000186674797069736f6d0000020069736f6d69736f32",
     "hex",
   );
+  const content = kind === "image" ? image : video;
+  const padding = Buffer.alloc((size ?? content.length) - content.length);
   form.set(
     "file",
-    new Blob([kind === "image" ? image : video], {
+    new Blob([content, padding], {
       type: kind === "image" ? "image/png" : "video/mp4",
     }),
     kind === "image" ? "memory.png" : "clip.mp4",
@@ -203,6 +216,19 @@ async function ceremonyLifecycle() {
   assert.equal((await early.request("state")).joined, false);
   await early.request("categories", { title: "Not joined" }, 403);
   await early.request("join", {});
+  const party = await host.request("state");
+  assert.equal(party.stats.members, 4);
+  assert.deepEqual(
+    party.members.map(({ name }) => name),
+    ["Test Host", "Independent account", "Member One", "Member Two"],
+  );
+  assert.ok(party.members.every((person) => !("email" in person)));
+  assert.equal((await member.request("state")).members, undefined);
+  assert.equal((await guest.request("state")).members, undefined);
+  assert.deepEqual(
+    (await secondHost.request("state")).members.map(({ name }) => name),
+    ["Second Host"],
+  );
   const invalidInvite = `${origin}/?invite=${"f".repeat(64)}`;
   guest.invite(invalidInvite);
   await guest.request("state", undefined, 404);
@@ -291,7 +317,19 @@ async function ceremonyLifecycle() {
   );
   const image = await member.request("upload", fileForm(), 201);
   const secondImage = await member.request("upload", fileForm(), 201);
-  const video = await member.request("upload", fileForm("video"), 201);
+  const videoSize = 2_434_277;
+  const video = await member.request(
+    "upload",
+    fileForm("video", videoSize),
+    201,
+  );
+  assert.equal(video.size, videoSize);
+  const tooLarge = await member.request(
+    "upload",
+    fileForm("video", 25 * 1024 * 1024 + 1),
+    413,
+  );
+  assert.match(tooLarge.error, /25 MB/);
   await member.request(
     "entries",
     {
@@ -429,6 +467,20 @@ async function ceremonyLifecycle() {
   const organizerState = await member.request("state");
   assert.deepEqual(organizerState.user, participantState.user);
   assert.equal(organizerState.ceremony.canManage, true);
+  member.select(null);
+  assert.equal(
+    (await member.request("state")).ceremony.id,
+    memberAward.ceremonyId,
+  );
+  member.invite(invitation.url);
+  assert.equal((await member.request("state")).ceremony.id, awardId);
+  member.select(null);
+  assert.equal((await member.request("state")).ceremony.id, awardId);
+  member.select(memberAward.ceremonyId);
+  assert.equal(
+    (await member.request("state")).ceremony.id,
+    memberAward.ceremonyId,
+  );
   assert.equal(
     organizerState.ceremonies.find((ceremony) => ceremony.id === awardId)
       .canManage,
@@ -606,6 +658,7 @@ async function ceremonyLifecycle() {
   assert.equal(state.ceremony.revealed, 1);
   assert.equal(state.entries.find((e) => e.id === first.id).votes, 1);
   await member.request("logout", {});
+  member.select(null);
   assert.equal((await member.request("state")).user, null);
   await member.request(
     "login",
@@ -620,6 +673,7 @@ async function ceremonyLifecycle() {
   member.select(memberAward.ceremonyId);
   assert.equal((await member.request("state")).ceremony.canManage, true);
   member.select(awardId);
+  assert.equal((await member.request("state")).ceremony.id, awardId);
   await member.request("admin/delete", { awardId }, 403);
   await host.request("admin/delete", { awardId: memberAward.ceremonyId }, 400);
   const deleteReplies = await Promise.all([
@@ -636,8 +690,10 @@ async function ceremonyLifecycle() {
   assert.equal((await host.media(video.id)).status, 404);
   guest.invite(invitation.url);
   await guest.request("state", undefined, 404);
-  member.select(memberAward.ceremonyId);
-  assert.equal((await member.request("state")).entries.length, 2);
+  member.select(null);
+  const restored = await member.request("state");
+  assert.equal(restored.ceremony.id, memberAward.ceremonyId);
+  assert.equal(restored.entries.length, 2);
   host.select(null);
   assert.equal((await host.request("state")).ceremonies.length, 0);
   assert.equal(

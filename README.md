@@ -6,6 +6,8 @@ A small, persistent awards ceremony app built with React, TypeScript, Vinext, Cl
 
 Any signed-in account can create or join ceremonies and switch between them. Creating a ceremony makes that account its organizer and grants access to its **Settings**, including invitations, voting controls, and results release. Logged-out visitors can open an invitation or sign in from the introduction.
 
+The top-left title returns to the active stage of the current award. Each browser remembers the last selected award for each account in an HttpOnly cookie for one year. Award and invitation links take priority. Reopening the app restores the saved award only if the account still belongs to it.
+
 An organizer can permanently remove their ceremony in **Settings → Delete award**. Confirming removes its categories, nominations, votes, memberships, and invitation links. Its attached files are queued for deletion from storage.
 
 The optional six starter categories belong to the new ceremony. Categories, entries, ballots, statistics, memberships, and admin actions are scoped to each ceremony. Existing records from the original single ceremony remain associated with ceremony 1 through the legacy category fallback. After upgrading an existing single-ceremony database, run the separate data backfill in `scripts/backfill-legacy-members.sql` once to retain its existing members. Schema migrations preserve existing data.
@@ -16,7 +18,7 @@ Participants see only the current menu step: **Nomination**, **Voting**, or **Th
 
 The host chooses categories with entries, sets **Votes per person** for each selected category, and starts voting with a deadline in local time. One vote is the default. Each vote goes to a different entry, and members can change their picks until the deadline. Starting voting closes nominations and locks the limits.
 
-After voting ends, the host can present results privately and share them with everyone. The presentation reveals the available podium places from third to first. Entries tied on votes share a place and appear on successive screens. Long nominations use as many pages as the text needs. The stage plays a drumroll while waiting for a reveal, with confetti for third and second place and fireworks for first. Press Space or Enter to advance through results. Use the arrow keys to navigate and Escape to leave. The top-right controls include sound, exit, and fullscreen.
+After voting ends, the host can present results privately and share them with everyone. The presentation reveals the available podium places from third to first. Entries tied on votes share a place and appear on successive screens. Long nominations use as many pages as the text needs. Videos start automatically on reveal and loop until you leave the result. If the browser blocks sound, playback starts muted and you can unmute the video using its controls. Confetti celebrates third and second place, and fireworks celebrate first. Press Space or Enter to advance through results. Use the arrow keys to navigate and Escape to leave. The top-right controls toggle fullscreen or exit the presentation.
 
 All dialogs render validation and request errors inside the native modal, where they remain visible above its backdrop. Nomination drafts are preserved after errors.
 

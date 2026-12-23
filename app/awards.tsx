@@ -53,10 +53,10 @@ import {
   type Category,
   type Entry,
 } from "@/lib/types";
-import { nominationError } from "@/lib/nomination";
+import { MAX_FILE_BYTES, nominationError } from "@/lib/nomination";
+import { readApiResponse } from "@/lib/api-response";
 import { ceremonyViews } from "@/lib/navigation";
 import { invitationQuery, selectionQuery } from "@/lib/invitations";
-import { createDrumroll, type Drumroll } from "@/lib/drumroll";
 import { CeremonyPresentation } from "./ceremony-presentation";
 import { LanguageSelect, useLanguage } from "./language";
 import { translate, translateError } from "@/lib/language";
@@ -103,9 +103,7 @@ async function api<T = Record<string, unknown>>(
       body: values instanceof FormData ? values : JSON.stringify(values),
     },
   );
-  const result = (await response.json()) as T & { error?: string };
-  if (!response.ok) throw new Error(result.error ?? "Please try again.");
-  return result;
+  return readApiResponse<T>(response);
 }
 
 /** Shows an accessible modal with native focus trapping and escape handling.
@@ -309,7 +307,7 @@ export default function Awards() {
   const { language, t } = useLanguage();
   const [data, setData] = useState<AppState>(INITIAL);
   const [loaded, setLoaded] = useState(false);
-  const [view, setView] = useState("categories");
+  const [requestedView, setView] = useState("categories");
   const [modal, setModal] = useState("");
   const previousModal = useRef("");
   const previousAward = useRef<number | null>(null);
@@ -329,32 +327,33 @@ export default function Awards() {
   const [inviteUrl, setInviteUrl] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [adminIds, setAdminIds] = useState<string[]>([]);
-  const [presentation, setPresentation] = useState<{
-    drumroll: Drumroll | null;
-    awardId: number;
-  } | null>(null);
+  const [presentingAwardId, setPresentingAwardId] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now());
   const [loadError, setLoadError] = useState("");
 
   /** Refreshes authoritative server state without replacing useful data on failure.
+   * @param polling Whether a background refresh should leave the saved award unchanged.
    * @returns Resolves after the state has refreshed.
    * @throws Error When the state cannot be fetched.
    */
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (polling = false) => {
     let query = selectionQuery(window.location.search);
-    let response = await fetch(`/api/state${query}`, { cache: "no-store" });
+    let response = await fetch(`/api/state${query}`, {
+      cache: "no-store",
+      headers: polling ? { "X-Award-Poll": "1" } : undefined,
+    });
     if (selectionQuery(window.location.search) !== query) return;
-    if (
-      response.status === 404 &&
-      query === `?award=${previousAward.current}`
-    ) {
+    if (response.status === 404 && query.startsWith("?award=")) {
+      if (query !== `?award=${previousAward.current}`)
+        setNotice({ text: "This ceremony could not be found.", error: true });
       clearAwardSelection();
       query = "";
       response = await fetch("/api/state", { cache: "no-store" });
     }
-    const state = (await response.json()) as AppState & { error?: string };
-    if (!response.ok)
-      throw new Error(state.error ?? "The ceremony could not be loaded.");
+    const state = await readApiResponse<AppState>(
+      response,
+      "The ceremony could not be loaded.",
+    );
     if (selectionQuery(window.location.search) !== query) return;
     if (
       state.user &&
@@ -377,7 +376,7 @@ export default function Awards() {
       setLoadError(e.message);
       setLoaded(true);
     });
-    const timer = setInterval(() => refresh().catch(() => {}), 20000);
+    const timer = setInterval(() => refresh(true).catch(() => {}), 20000);
     const clock = setInterval(() => setNow(Date.now()), 1000);
     const params = new URLSearchParams(window.location.search);
     if (params.has("auth_error"))
@@ -426,6 +425,9 @@ export default function Awards() {
       : (data.ceremony?.phase ?? "nominations");
   const open = phase === "nominations";
   const allowedViews = ceremonyViews(admin, phase);
+  const view = allowedViews.includes(requestedView)
+    ? requestedView
+    : allowedViews[0];
   useEffect(() => {
     const id = data.ceremony?.id ?? null;
     if (previousAward.current !== id) {
@@ -451,9 +453,6 @@ export default function Awards() {
         : category;
     });
   }, [data.categories, language]);
-  useEffect(() => {
-    if (!allowedViews.includes(view)) setView(allowedViews[0]);
-  }, [admin, phase, view]);
   useEffect(() => {
     if (previousModal.current !== modal) {
       setNotice((current) => (modal || current?.error ? null : current));
@@ -532,6 +531,17 @@ export default function Awards() {
     else setModal(name);
   }
 
+  /** Navigates within the current award without reloading the app or changing its URL.
+   * @param destination Active award view to display.
+   */
+  function openAwardView(destination: string) {
+    setView(destination);
+    setMobile(false);
+    setSearch("");
+    setFilter("all");
+    window.scrollTo(0, 0);
+  }
+
   /** Closes the mobile drawer and returns focus to its trigger. */
   function closeMobileNavigation() {
     setMobile(false);
@@ -576,9 +586,7 @@ export default function Awards() {
         window.location.origin,
       );
       const response = await fetch(`/api/state${query}`, { cache: "no-store" });
-      const result = (await response.json()) as { error?: string };
-      if (!response.ok)
-        throw new Error(result.error ?? "This invitation is unavailable.");
+      await readApiResponse(response, "This invitation is unavailable.");
       history.replaceState({}, "", `/${query}`);
     });
     if (ok) setModal(data.user ? "" : "signup");
@@ -727,28 +735,24 @@ export default function Awards() {
     }
   }
 
-  /** Prepares the drumroll from the launch gesture and opens the stage after refreshing results.
+  /** Opens the stage after refreshing the selected award's results.
    * @returns Resolves after data has refreshed.
    */
   async function startPresentation() {
     const awardId = data.ceremony?.id;
-    if (!awardId) return;
-    const drumroll = createDrumroll();
-    if (await run(async () => {}, "")) setPresentation({ drumroll, awardId });
-    else drumroll?.close();
+    if (awardId && (await run(async () => {}, "")))
+      setPresentingAwardId(awardId);
   }
 
-  /** Leaves the presentation and exits fullscreen when active. */
+  /** Leaves the presentation and releases its fullscreen stage. */
   const closePresentation = useCallback(() => {
-    presentation?.drumroll?.close();
-    setPresentation(null);
-    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-  }, [presentation]);
+    setPresentingAwardId(null);
+  }, []);
 
   useEffect(() => {
-    if (presentation && presentation.awardId !== data.ceremony?.id)
+    if (presentingAwardId && presentingAwardId !== data.ceremony?.id)
       closePresentation();
-  }, [presentation, data.ceremony?.id, closePresentation]);
+  }, [presentingAwardId, data.ceremony?.id, closePresentation]);
 
   /** Renders an entry with its media and ballot action.
    * @param entry Nomination to display.
@@ -849,14 +853,22 @@ export default function Awards() {
     );
   }
 
-  if (presentation && presentation.awardId === data.ceremony?.id) {
+  if (!loaded) {
+    return (
+      <main className="loading" role="status">
+        <LoaderCircle className="spin" aria-hidden="true" />
+        {t("Getting the party ready…")}
+      </main>
+    );
+  }
+
+  if (presentingAwardId && presentingAwardId === data.ceremony?.id) {
     return (
       <CeremonyPresentation
         name={data.ceremony?.name ?? "Friendship Awards"}
         categories={ballotCategories}
         entries={data.entries}
         trophy={<TrophyArt className="presentation-trophy" />}
-        drumroll={presentation.drumroll}
         onClose={closePresentation}
       />
     );
@@ -868,7 +880,6 @@ export default function Awards() {
         {!workspaceReady ? (
           <Introduction
             data={data}
-            loaded={loaded}
             error={loadError}
             busy={busy}
             onLogin={() => launch("login")}
@@ -890,8 +901,20 @@ export default function Awards() {
               <div className="sidebar-heading">
                 <a
                   className="wordmark"
-                  href="/"
+                  href={`/?award=${data.ceremony?.id}`}
                   aria-label={t("Friendship Awards home")}
+                  onClick={(event) => {
+                    if (
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey ||
+                      event.button !== 0
+                    )
+                      return;
+                    event.preventDefault();
+                    openAwardView(allowedViews[0]);
+                  }}
                 >
                   <Sparkles size={25} /> <span>Friendship Awards</span>
                 </a>
@@ -945,12 +968,7 @@ export default function Awards() {
                     <button
                       key={id}
                       className={`nav-item ${view === id ? "active" : ""}`}
-                      onClick={() => {
-                        setView(id);
-                        setMobile(false);
-                        setSearch("");
-                        setFilter("all");
-                      }}
+                      onClick={() => openAwardView(id)}
                     >
                       <Icon size={19} strokeWidth={1.7} />
                       <span>{label}</span>
@@ -967,10 +985,7 @@ export default function Awards() {
                   </span>
                   <button
                     className={`nav-item ${view === "admin" ? "active" : ""}`}
-                    onClick={() => {
-                      setView("admin");
-                      setMobile(false);
-                    }}
+                    onClick={() => openAwardView("admin")}
                   >
                     <Settings2 size={19} />
                     <span>{t("Settings")}</span>
@@ -998,7 +1013,7 @@ export default function Awards() {
                 ) : (
                   <button
                     className="button primary full"
-                    disabled={!loaded || !!loadError}
+                    disabled={!!loadError}
                     onClick={() => launch("login")}
                   >
                     {t("Join Friendship Awards")}
@@ -1043,7 +1058,7 @@ export default function Awards() {
                   </strong>
                 </div>
                 <div className="topbar-right">
-                  <LanguageSelect disabled={!loaded} />
+                  <LanguageSelect />
                   {data.user ? (
                     <button
                       className="avatar"
@@ -1055,7 +1070,7 @@ export default function Awards() {
                   ) : (
                     <button
                       className="text-button"
-                      disabled={!loaded || !!loadError}
+                      disabled={!!loadError}
                       onClick={() => launch("login")}
                     >
                       {t("Sign in")}
@@ -1092,7 +1107,7 @@ export default function Awards() {
                       <div className="button-row nomination-actions">
                         <button
                           className="button primary"
-                          disabled={!loaded || !!loadError || !open}
+                          disabled={!!loadError || !open}
                           onClick={() => launch("entry")}
                         >
                           <Plus size={17} />
@@ -1100,7 +1115,7 @@ export default function Awards() {
                         </button>
                         <button
                           className="button secondary"
-                          disabled={!loaded || !!loadError || !open}
+                          disabled={!!loadError || !open}
                           onClick={() => {
                             setCategoryType("text");
                             setTheme(0);
@@ -1212,12 +1227,7 @@ export default function Awards() {
                         </div>
                       </div>
                     </div>
-                    {!loaded ? (
-                      <div className="loading">
-                        <LoaderCircle className="spin" />
-                        {" " + t("Getting the party ready…")}
-                      </div>
-                    ) : visibleCategories.length ? (
+                    {visibleCategories.length ? (
                       <div className="category-grid">
                         {visibleCategories.map((category) => (
                           <article className="category-card" key={category.id}>
@@ -1599,11 +1609,17 @@ export default function Awards() {
                       )}
                     </section>
                     <div className="admin-stats">
-                      <div>
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={() => launch("members")}
+                      >
                         <Users />
                         <strong>{data.stats.members}</strong>
-                        <span>{t("People in the party")}</span>
-                      </div>
+                        <span>
+                          {t("People in the party")} <ChevronRight />
+                        </span>
+                      </button>
                       <div>
                         <ImageIcon />
                         <strong>{data.stats.entries}</strong>
@@ -1812,9 +1828,6 @@ export default function Awards() {
                 )}
                 <footer className="page-footer">
                   <span>
-                    {t("Big moments. Small trophies. Lasting memories.")}
-                  </span>
-                  <span>
                     FRIENDSHIP AWARDS <Sparkles size={13} />
                   </span>
                 </footer>
@@ -1845,6 +1858,22 @@ export default function Awards() {
               <X size={17} />
             </button>
           </div>
+        )}
+        {modal === "members" && admin && data.members && (
+          <Modal title={t("People in the party")} close={() => setModal("")}>
+            <p className="modal-description">{data.ceremony?.name}</p>
+            <ul className="party-members">
+              {data.members.map((member) => (
+                <li key={member.id}>
+                  <span className="avatar" aria-hidden="true">
+                    {Array.from(member.name)[0]?.toUpperCase()}
+                  </span>
+                  <strong>{member.name}</strong>
+                  {member.id === data.user?.id && <span>{t("Organizer")}</span>}
+                </li>
+              ))}
+            </ul>
+          </Modal>
         )}
         {modal === "create-award" && data.user && (
           <Modal
@@ -1879,21 +1908,23 @@ export default function Awards() {
         )}
         {modal === "awards" && data.user && (
           <Modal title={t("Your awards")} close={() => setModal("")}>
-            <button
-              className="button primary full"
-              onClick={() => launch("join-link")}
-            >
-              <Users size={16} />
-              {t("Join an Award")}
-            </button>
             <AwardList ceremonies={data.ceremonies} select={selectAward} />
-            <button
-              className="button secondary full"
-              onClick={() => launch("create-award")}
-            >
-              <Plus size={16} />
-              {t("Create an award")}
-            </button>
+            <div className="button-row award-actions">
+              <button
+                className="button primary"
+                onClick={() => launch("join-link")}
+              >
+                <Users size={16} />
+                {t("Join an Award")}
+              </button>
+              <button
+                className="button secondary"
+                onClick={() => launch("create-award")}
+              >
+                <Plus size={16} />
+                {t("Create an Award")}
+              </button>
+            </div>
           </Modal>
         )}
         {modal === "join-link" && (
@@ -2233,7 +2264,7 @@ export default function Awards() {
                         if (!incoming.length) return;
                         if (
                           incoming.length !== 1 ||
-                          incoming[0].size > 25 * 1024 * 1024
+                          incoming[0].size > MAX_FILE_BYTES
                         ) {
                           setNotice({
                             text: "Choose exactly one file, 25 MB or smaller.",
@@ -2441,7 +2472,10 @@ export default function Awards() {
               onClick={async () => {
                 if (
                   await run(
-                    () => api("logout"),
+                    async () => {
+                      await api("logout");
+                      clearAwardSelection();
+                    },
                     "You're signed out. See you at Friendship Awards.",
                   )
                 ) {
@@ -2562,7 +2596,7 @@ export default function Awards() {
   );
 }
 
-/** Clears a removed ceremony from the browser URL so refresh can select a remaining award. */
+/** Clears the current selection from the URL before restoring an account's default award. */
 function clearAwardSelection() {
   const url = new URL(window.location.href);
   url.searchParams.delete("award");
@@ -2644,7 +2678,6 @@ function Empty({
 
 /** Presents joining as the primary flow, with account creation for invited guests.
  * @param data Current account, invitation preview, and joined ceremonies.
- * @param loaded Whether the initial request has completed.
  * @param error Visible loading error.
  * @param busy Whether an action is in progress.
  * @param onLogin Opens sign-in while retaining the invitation.
@@ -2657,7 +2690,6 @@ function Empty({
  */
 function Introduction({
   data,
-  loaded,
   error,
   busy,
   onLogin,
@@ -2668,7 +2700,6 @@ function Introduction({
   onJoin,
 }: {
   data: AppState;
-  loaded: boolean;
   error: string;
   busy: boolean;
   onLogin: () => void;
@@ -2694,7 +2725,7 @@ function Introduction({
           <span>Friendship Awards</span>
         </a>
         <div className="button-row intro-header-actions">
-          <LanguageSelect disabled={!loaded} />
+          <LanguageSelect />
           {data.user ? (
             <>
               <button className="text-button" onClick={onAwards}>
@@ -2708,11 +2739,7 @@ function Introduction({
               </button>
             </>
           ) : (
-            <button
-              className="text-button"
-              onClick={onLogin}
-              disabled={!loaded}
-            >
+            <button className="text-button" onClick={onLogin}>
               {t("Sign in")}
             </button>
           )}
@@ -2757,7 +2784,6 @@ function Introduction({
                 <button
                   className="button primary"
                   onClick={onSignup}
-                  disabled={!loaded}
                 >
                   {t("Create account & join ceremony")}
                 </button>
@@ -2807,19 +2833,11 @@ function Introduction({
                 )}
               </p>
               <div className="button-row">
-                <button
-                  className="button primary"
-                  onClick={onFind}
-                  disabled={!loaded}
-                >
+                <button className="button primary" onClick={onFind}>
                   <Users size={17} />
                   {t("Join an Award")}
                 </button>
-                <button
-                  className="button secondary"
-                  onClick={onLogin}
-                  disabled={!loaded}
-                >
+                <button className="button secondary" onClick={onLogin}>
                   {t("Sign in")}
                 </button>
               </div>

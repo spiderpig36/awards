@@ -14,14 +14,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Maximize2,
+  Minimize2,
   Sparkles,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 import type { Category, Entry } from "@/lib/types";
-import type { Drumroll } from "@/lib/drumroll";
-import { ceremonyPodium } from "@/lib/podium";
+import { ceremonyPodium, quotePageCount } from "@/lib/podium";
 import { useLanguage } from "./language";
 
 const places = ["", "1st place", "2nd place", "3rd place"];
@@ -92,12 +90,30 @@ function Celebration({ place }: { place: number }) {
   );
 }
 
+/** Starts a revealed clip with sound when allowed and retries muted if necessary.
+ * @param video Newly mounted winner video, or null on detachment.
+ * @returns Cleanup that stops playback when this result leaves the stage.
+ */
+function playWinnerVideo(video: HTMLVideoElement | null) {
+  if (!video) return;
+  void video.play().catch((error: unknown) => {
+    if (
+      video.isConnected &&
+      error instanceof DOMException &&
+      error.name === "NotAllowedError"
+    ) {
+      video.muted = true;
+      void video.play().catch(() => {});
+    }
+  });
+  return () => video.pause();
+}
+
 type PresentationProps = {
   name: string;
   categories: Category[];
   entries: Entry[];
   trophy: ReactNode;
-  drumroll: Drumroll | null;
   onClose: () => void;
 };
 
@@ -110,7 +126,6 @@ export function CeremonyPresentation({
   categories,
   entries,
   trophy,
-  drumroll,
   onClose,
 }: PresentationProps) {
   const { t } = useLanguage();
@@ -119,7 +134,12 @@ export function CeremonyPresentation({
   const [entryIndex, setEntryIndex] = useState(0);
   const [textPage, setTextPage] = useState(0);
   const [textPageCount, setTextPageCount] = useState(1);
-  const [muted, setMuted] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState(false);
+  const fullscreenLabel = fullscreen
+    ? t("Exit fullscreen")
+    : t("Enter fullscreen");
   const quote = useRef<HTMLQuoteElement>(null);
   const category = categories[slide];
   const podium = useMemo(
@@ -135,7 +155,6 @@ export function CeremonyPresentation({
   const asset = entry?.assets[0];
   const hasNextPage = textPage + 1 < textPageCount;
   const hasNextEntry = entryIndex + 1 < (revealed?.entries.length ?? 0);
-  const hasUpcoming = Boolean(upcoming);
   const canGoNext =
     !upcoming && !hasNextPage && !hasNextEntry && slide + 1 < categories.length;
   const votes = revealed?.entries[0].votes ?? 0;
@@ -207,12 +226,15 @@ export function CeremonyPresentation({
       setTextPageCount(1);
       return;
     }
-    /** Measures the number of browser-wrapped columns that fit the quote area. */
+    /** Counts only pages reached by the rendered text and keeps the current page in range. */
     function measureQuote() {
       if (!element?.clientWidth) return;
-      const pages = Math.max(
-        1,
-        Math.ceil((element.scrollWidth - 1) / element.clientWidth),
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const lines = range.getClientRects();
+      const pages = quotePageCount(
+        element.getBoundingClientRect(),
+        lines[lines.length - 1],
       );
       setTextPageCount(pages);
       setTextPage((page) => Math.min(page, pages - 1));
@@ -224,26 +246,30 @@ export function CeremonyPresentation({
   }, [entry?.id, entry?.text]);
 
   useEffect(() => {
-    if (!drumroll || muted || !hasUpcoming || hasNextEntry || hasNextPage)
-      return;
-    if (revealedCount === 0) {
-      drumroll.setPlaying(true);
-      return () => drumroll.setPlaying(false);
+    /** Syncs the toggle when the browser enters or exits fullscreen. */
+    function syncFullscreen() {
+      setFullscreen(document.fullscreenElement === stage.current);
+      setFullscreenError(false);
     }
-    const timer = window.setTimeout(() => drumroll.setPlaying(true), 2400);
-    return () => {
-      window.clearTimeout(timer);
-      drumroll.setPlaying(false);
-    };
-  }, [
-    slide,
-    revealedCount,
-    hasUpcoming,
-    hasNextEntry,
-    hasNextPage,
-    muted,
-    drumroll,
-  ]);
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () =>
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+
+  /** Toggles fullscreen for the stage without changing the current result.
+   * @returns Resolves when the browser finishes or declines the transition.
+   */
+  async function toggleFullscreen() {
+    const element = stage.current;
+    if (!element) return;
+    try {
+      if (document.fullscreenElement === element)
+        await document.exitFullscreen();
+      else await element.requestFullscreen();
+    } catch {
+      setFullscreenError(true);
+    }
+  }
 
   useEffect(() => {
     /** Handles stage shortcuts and preserves native video controls.
@@ -281,7 +307,7 @@ export function CeremonyPresentation({
   }, [onClose, move, previous, nextLabel, advance]);
 
   return (
-    <div className="presentation">
+    <div className="presentation" ref={stage}>
       <div className="stage-lighting" aria-hidden="true">
         <span className="stage-light stage-light-left" />
         <span className="stage-light stage-light-right" />
@@ -297,15 +323,10 @@ export function CeremonyPresentation({
           <Sparkles size={23} /> Friendship Awards
         </span>
         <div className="presentation-actions">
-          {drumroll && (
-            <button
-              className="icon-button ghost"
-              aria-label={muted ? t("Enable drumroll") : t("Mute drumroll")}
-              title={muted ? t("Enable drumroll") : t("Mute drumroll")}
-              onClick={() => setMuted(!muted)}
-            >
-              {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
-            </button>
+          {fullscreenError && (
+            <span role="alert">
+              {t("Fullscreen is unavailable in this browser.")}
+            </span>
           )}
           <button
             className="button ghost presentation-exit"
@@ -317,13 +338,11 @@ export function CeremonyPresentation({
           </button>
           <button
             className="icon-button ghost"
-            aria-label={t("Enter fullscreen")}
-            title={t("Enter fullscreen")}
-            onClick={() =>
-              document.documentElement.requestFullscreen?.().catch(() => {})
-            }
+            aria-label={fullscreenLabel}
+            title={fullscreenLabel}
+            onClick={toggleFullscreen}
           >
-            <Maximize2 size={19} />
+            {fullscreen ? <Minimize2 size={19} /> : <Maximize2 size={19} />}
           </button>
         </div>
       </div>
@@ -367,7 +386,9 @@ export function CeremonyPresentation({
                           aria-label={asset.name}
                           controls
                           playsInline
-                          preload="metadata"
+                          ref={playWinnerVideo}
+                          autoPlay
+                          loop
                         />
                       )}
                     </div>
