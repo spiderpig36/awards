@@ -155,6 +155,7 @@ function Modal({
       className={`modal ${wide ? "wide" : ""}`}
       aria-labelledby="dialog-title"
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         close();
       }}

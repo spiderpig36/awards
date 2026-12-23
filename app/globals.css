@@ -1453,8 +1453,22 @@ h3 {
   background: white;
 }
 .entry-card.is-voted {
-  border-color: #b398ca;
-  box-shadow: 0 0 0 2px #efe4f7;
+  background: var(--purple-pale);
+  border-color: var(--purple);
+  box-shadow: 0 0 0 1px var(--purple);
+}
+.entry-card.is-voted .badge {
+  background: #65488f;
+  color: white;
+}
+.entry-card.is-voted :is(.entry-top p, .entry-text, .entry-bottom) {
+  color: #604e73;
+}
+.entry-card.is-voted .entry-top strong {
+  color: var(--ink);
+}
+.entry-card.is-voted .entry-bottom {
+  border-color: #d6c8e9;
 }
 .entry-top {
   display: flex;
