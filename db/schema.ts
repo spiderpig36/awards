@@ -118,6 +118,7 @@ export const entries = sqliteTable("entries", {
   title: text().notNull(),
   nominee: text().notNull(),
   text: text().notNull(),
+  description: text().notNull().default(""),
   userId: text()
     .notNull()
     .references(() => users.id),

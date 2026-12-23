@@ -153,6 +153,7 @@ export function CeremonyPresentation({
   const upcoming = podium[revealedCount];
   const entry = revealed?.entries[entryIndex];
   const asset = entry?.assets[0];
+  const hasCaption = entry?.text || entry?.description;
   const hasNextPage = textPage + 1 < textPageCount;
   const hasNextEntry = entryIndex + 1 < (revealed?.entries.length ?? 0);
   const canGoNext =
@@ -243,7 +244,7 @@ export function CeremonyPresentation({
     const observer = new ResizeObserver(measureQuote);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [entry?.id, entry?.text]);
+  }, [entry?.id, entry?.text, entry?.description]);
 
   useEffect(() => {
     /** Syncs the toggle when the browser enters or exits fullscreen. */
@@ -374,7 +375,7 @@ export function CeremonyPresentation({
                   {entry.title && <p className="winner-title">{entry.title}</p>}
                 </div>
                 <div
-                  className={`winner-body${asset && entry.text ? " has-caption" : ""}${entry.text && !asset ? " text-result" : ""}`}
+                  className={`winner-body${asset && hasCaption ? " has-caption" : ""}${entry.text ? " text-result" : ""}`}
                 >
                   {asset && (
                     <div className="winner-media">
@@ -393,13 +394,18 @@ export function CeremonyPresentation({
                       )}
                     </div>
                   )}
-                  {entry.text && (
+                  {hasCaption && (
                     <div className="winner-quote">
                       <blockquote
                         ref={quote}
                         style={{ translate: `${-100 * textPage}%` }}
                       >
                         {entry.text}
+                        {entry.description && (
+                          <span className="winner-description">
+                            {entry.description}
+                          </span>
+                        )}
                       </blockquote>
                     </div>
                   )}

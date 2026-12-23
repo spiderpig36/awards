@@ -17,7 +17,6 @@ export const german: Record<string, string> = {
   votes: "Stimmen",
   "Private until voting": "Privat bis zur Abstimmung",
   "Friendship Awards home": "Startseite der Friendship Awards",
-  edition: "Ausgabe",
   "You organize this ceremony": "Du organisierst diesen Award",
   "Your awards": "Deine Awards",
   "THE CEREMONY": "DIE PREISVERLEIHUNG",
@@ -207,12 +206,11 @@ export const german: Record<string, string> = {
   "Category name": "Name der Kategorie",
   "e.g. Most Likely to Miss the Train":
     "z. B. Wer verpasst am ehesten den Zug?",
-  "What deserves this award?": "Was verdient diesen Award?",
   "Set the scene. What are we celebrating?":
     "Beschreibe, wofür dieser Award vergeben wird.",
-  "Category type": "Kategorietyp",
-  "Every nomination in this category uses this type.":
-    "Für alle Nominierungen dieser Kategorie gilt derselbe Typ.",
+  "Allowed formats": "Erlaubte Formate",
+  "Select one or more formats. Choose Text to allow nominations without a file.":
+    "Wähle ein oder mehrere Formate. Mit Text sind Nominierungen ohne Datei möglich.",
   "Give it a color": "Farbe auswählen",
   "Put it on the lineup": "Kategorie hinzufügen",
   "This one deserves an award.": "Nominiere einen Moment",
@@ -220,7 +218,6 @@ export const german: Record<string, string> = {
     "Wähle eine Kategorie für dein Zitat, dein Foto oder dein Video aus.",
   "The award category": "Kategorie",
   "Choose the perfect category": "Wähle eine passende Kategorie",
-  "Category type:": "Kategorietyp",
   "Give the moment a title": "Gib dem Moment einen Titel",
   "e.g. The speech nobody asked for":
     "z. B. Die Rede, auf die niemand vorbereitet war",
@@ -229,8 +226,12 @@ export const german: Record<string, string> = {
     "Eine Person, eine Gruppe oder der Moment selbst",
   "Nomination text (required)": "Nominierungstext (erforderlich)",
   "Description (optional)": "Beschreibung (optional)",
-  "The context. The quote. The part we'll never forget.":
-    "Die Geschichte, das Zitat oder der Kontext zum Moment.",
+  "Title/Nomination Text": "Titel/Nominierungstext",
+  "Write your nomination here.": "Schreibe hier deine Nominierung.",
+  "Add a little context.": "Ergänze ein paar Hintergrundinfos.",
+  Optional: "Optional",
+  Required: "Erforderlich",
+  "Upload one image or video": "Ein Bild oder Video hochladen",
   "Upload exactly one": "Genau eine Datei hochladen",
   One: "Eine",
   "file · 25 MB maximum": "Datei · maximal 25 MB",
@@ -316,8 +317,6 @@ export const german: Record<string, string> = {
     "Gib deinen Favoriten vor dem Ende der Abstimmung deine Stimme.",
   "Get your friends together and celebrate the winners on the big screen.":
     "Kommt zusammen und feiert die Gewinner auf der großen Leinwand.",
-  "Big moments. Small trophies. Lasting friendships.":
-    "Große Momente. Kleine Pokale. Bleibende Freundschaften.",
   Organizer: "Organisation",
   Participant: "Teilnahme",
   "Exit presentation": "Präsentation verlassen",
@@ -449,20 +448,21 @@ export const german: Record<string, string> = {
     "Um ein Konto zu erstellen, brauchst du eine bestätigte E-Mail-Adresse.",
   "An account already uses this email. Sign in with your existing method, then link this provider from Account.":
     "Ein Konto verwendet diese E-Mail-Adresse bereits. Melde dich wie gewohnt an und verknüpfe den Anmeldedienst in deinem Konto.",
-  "The nomination must use this category's single entry type.":
-    "Deine Nominierung muss dem Format dieser Kategorie entsprechen.",
+  "Enter a title or nomination text.": "Gib einen Titel oder Nominierungstext ein.",
+  "Upload exactly one file for this nomination.":
+    "Lade für diese Nominierung genau eine Datei hoch.",
+  "Upload exactly one image or video for this nomination.":
+    "Lade für diese Nominierung genau ein Bild oder Video hoch.",
+  "This file type is not allowed in this category.":
+    "Dieser Dateityp ist in dieser Kategorie nicht zugelassen.",
+  "The nomination format does not match the attachment.":
+    "Das Format der Nominierung passt nicht zur angehängten Datei.",
   "Write your nomination in the text field.":
     "Schreibe deine Nominierung in das Textfeld.",
-  "Text categories accept written nominations without a file.":
-    "In Textkategorien kannst du schriftliche Nominierungen ohne Datei einreichen.",
   "Upload exactly one image for this nomination.":
     "Lade für diese Nominierung genau ein Bild hoch.",
   "Upload exactly one video for this nomination.":
     "Lade für diese Nominierung genau ein Video hoch.",
-  "This nomination requires an image file.":
-    "Für diese Nominierung ist eine Bilddatei erforderlich.",
-  "This nomination requires an uploaded video file.":
-    "Für diese Nominierung ist eine Videodatei erforderlich.",
   "Use an invitation link from this Friendship Awards website.":
     "Verwende einen Einladungslink von dieser Friendship-Awards-Website.",
   "Paste a complete invitation link from your friend.":
@@ -491,8 +491,7 @@ export const german: Record<string, string> = {
     "Nur wer diesen Award erstellt hat, kann ihn verwalten.",
   "Choose or create a ceremony first.":
     "Wähle zuerst einen Award aus oder erstelle einen.",
-  "Choose exactly one category type: Text, Image, or Video.":
-    "Wähle genau einen Kategorietyp aus: Text, Bild oder Video.",
+  "Choose at least one format.": "Wähle mindestens ein Format aus.",
   "Nominations have just closed.":
     "Die Nominierungen wurden soeben geschlossen.",
   "Category not found in this ceremony.":
@@ -501,12 +500,6 @@ export const german: Record<string, string> = {
     "Eine Nominierung kann genau eine Bild- oder Videodatei enthalten.",
   "The file is unavailable. Please upload it again.":
     "Die Datei ist nicht verfügbar. Lade sie erneut hoch.",
-  "This category requires a text nomination.":
-    "Diese Kategorie erfordert eine Textnominierung.",
-  "This category requires a image nomination.":
-    "Diese Kategorie erfordert ein Bild.",
-  "This category requires a video nomination.":
-    "Diese Kategorie erfordert ein Video.",
   "Nominations closed or this file was already submitted. Please refresh and try again.":
     "Die Nominierungen sind geschlossen oder diese Datei wurde bereits eingereicht. Lade die Seite neu und versuche es erneut.",
   "This entry is not on this ceremony's ballot.":

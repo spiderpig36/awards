@@ -53,7 +53,14 @@ import {
   type Category,
   type Entry,
 } from "@/lib/types";
-import { MAX_FILE_BYTES, nominationError } from "@/lib/nomination";
+import {
+  MAX_FILE_BYTES,
+  NOMINATION_KINDS,
+  attachmentError,
+  nominationError,
+  nominationKind,
+  uploadAccept,
+} from "@/lib/nomination";
 import { readApiResponse } from "@/lib/api-response";
 import { ceremonyViews } from "@/lib/navigation";
 import { invitationQuery, selectionQuery } from "@/lib/invitations";
@@ -323,7 +330,6 @@ export default function Awards() {
   const mobileMenuButton = useRef<HTMLButtonElement>(null);
   const mobileCloseButton = useRef<HTMLButtonElement>(null);
   const [theme, setTheme] = useState(0);
-  const [categoryType, setCategoryType] = useState("text");
   const [inviteUrl, setInviteUrl] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [adminIds, setAdminIds] = useState<string[]>([]);
@@ -484,7 +490,14 @@ export default function Awards() {
   const entryCategory = selected
     ? categories.find((c) => c.id === selected.id)
     : undefined;
-  const entryKind = entryCategory?.types[0] ?? "text";
+  const formats = entryCategory?.types ?? [];
+  const acceptsText = formats.includes("text");
+  const accept = uploadAccept(formats);
+  const uploadLabel = formats.includes("image")
+    ? formats.includes("video")
+      ? t("Upload one image or video")
+      : t("Upload one image")
+    : t("Upload one video");
 
   /** Runs a user action and refreshes the ceremony with visible error feedback.
    * @param action Async mutation to execute.
@@ -612,12 +625,17 @@ export default function Awards() {
   async function submitCategory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const types = form.getAll("types");
+    if (!types.length) {
+      setNotice({ text: "Choose at least one format.", error: true });
+      return;
+    }
     if (
       await run(
         () =>
           api("categories", {
             ...Object.fromEntries(form),
-            type: categoryType,
+            types,
             theme,
           }),
         "Your category is in. Rally the group.",
@@ -638,12 +656,12 @@ export default function Awards() {
     if (!category) return;
     const validation = nominationError(
       category.types,
-      entryKind,
+      undefined,
       String(values.text ?? ""),
       files.map((f) => f.type),
     );
     const missing =
-      entryKind !== "text" && !String(values.title ?? "").trim()
+      !acceptsText && !String(values.title ?? "").trim()
         ? "Give your nomination a title."
         : !String(values.nominee ?? "").trim()
           ? "Enter the nominee's name."
@@ -662,7 +680,6 @@ export default function Awards() {
         }
         await api("entries", {
           ...values,
-          kind: entryKind,
           assetIds: assets.map((a) => a.id),
         });
       }, "Nomination submitted. A moment, immortalized.")
@@ -789,6 +806,9 @@ export default function Awards() {
           )}
         </div>
         {entry.text && <p className="entry-text">{entry.text}</p>}
+        {entry.description && (
+          <p className="entry-text entry-description">{entry.description}</p>
+        )}
         {entry.assets.length > 0 && (
           <div className="entry-media">
             {entry.assets.map((asset) =>
@@ -933,10 +953,6 @@ export default function Awards() {
                 </div>
                 <div>
                   <strong>{data.ceremony?.name ?? "Friendship Awards"}</strong>
-                  <span>
-                    {new Date().getFullYear()}
-                    {" " + t("edition")}
-                  </span>
                   {admin && <span>{t("You organize this ceremony")}</span>}
                   <button
                     className="text-button"
@@ -1117,7 +1133,6 @@ export default function Awards() {
                           className="button secondary"
                           disabled={!!loadError || !open}
                           onClick={() => {
-                            setCategoryType("text");
                             setTheme(0);
                             launch("category");
                           }}
@@ -1262,7 +1277,9 @@ export default function Awards() {
                                     {category.title}
                                   </button>
                                 </h3>
-                                <p>{category.description}</p>
+                                {category.description && (
+                                  <p>{category.description}</p>
+                                )}
                               </div>
                               <div className="category-formats">
                                 {category.types.map((type) => {
@@ -2096,41 +2113,39 @@ export default function Awards() {
                 />
               </label>
               <label className="field">
-                {t("What deserves this award?")}
+                {t("Description (optional)")}
                 <textarea
                   name="description"
                   placeholder={t("Set the scene. What are we celebrating?")}
-                  required
                   maxLength={250}
                   rows={3}
                 />
               </label>
               <fieldset className="format-field">
-                <legend>{t("Category type")}</legend>
+                <legend>{t("Allowed formats")}</legend>
                 <div className="format-options">
-                  {(["text", "image", "video"] as const).map((type) => {
+                  {NOMINATION_KINDS.map((type) => {
                     const Icon = FORMAT_ICONS[type];
                     return (
-                      <label
-                        key={type}
-                        className={categoryType === type ? "checked" : ""}
-                      >
+                      <label key={type}>
                         <input
-                          type="radio"
-                          name="categoryType"
+                          type="checkbox"
+                          name="types"
                           value={type}
-                          checked={categoryType === type}
-                          onChange={() => setCategoryType(type)}
+                          defaultChecked={type === "text"}
+                          onChange={() => setNotice(null)}
                         />
                         <Icon size={19} />
                         <span>{t(type)}</span>
-                        {categoryType === type && <Check size={14} />}
+                        <Check className="format-check" size={14} />
                       </label>
                     );
                   })}
                 </div>
                 <p className="field-hint">
-                  {t("Every nomination in this category uses this type.")}
+                  {t(
+                    "Select one or more formats. Choose Text to allow nominations without a file.",
+                  )}
                 </p>
               </fieldset>
               <fieldset className="format-field">
@@ -2196,22 +2211,11 @@ export default function Awards() {
                 </div>
                 {entryCategory && (
                   <span className="field-hint">
-                    {t("Category type") + " · "}
-                    {t(entryKind)}
+                    {t("Allowed formats") + " · "}
+                    {formats.map((type) => t(type)).join(", ")}
                   </span>
                 )}
               </label>
-              {entryKind !== "text" && (
-                <label className="field">
-                  {t("Give the moment a title")}
-                  <input
-                    name="title"
-                    required
-                    maxLength={120}
-                    placeholder={t("e.g. The speech nobody asked for")}
-                  />
-                </label>
-              )}
               <label className="field">
                 {t("Who's the nominee?")}
                 <input
@@ -2221,44 +2225,56 @@ export default function Awards() {
                   placeholder={t("A person, a group, or the moment itself")}
                 />
               </label>
-              <label className="field">
-                {entryKind === "text"
-                  ? t("Nomination text (required)")
-                  : t("Description (optional)")}
-                <textarea
-                  name="text"
-                  maxLength={5000}
-                  rows={3}
-                  required={entryKind === "text"}
-                  placeholder={t(
-                    "The context. The quote. The part we'll never forget.",
+              {entryCategory && (
+                <label className="field">
+                  {acceptsText ? (
+                    <>
+                      {accept
+                        ? t("Title/Nomination Text")
+                        : t("Nomination text (required)")}
+                      <textarea
+                        name="text"
+                        required
+                        maxLength={5000}
+                        rows={3}
+                        placeholder={t("Write your nomination here.")}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      {t("Give the moment a title")}
+                      <input
+                        name="title"
+                        required
+                        maxLength={120}
+                        placeholder={t("e.g. The speech nobody asked for")}
+                      />
+                    </>
                   )}
+                </label>
+              )}
+              <label className="field">
+                {t("Description (optional)")}
+                <textarea
+                  name="description"
+                  maxLength={5000}
+                  rows={2}
+                  placeholder={t("Add a little context.")}
                 />
               </label>
-              {entryCategory && entryKind !== "text" && (
+              {entryCategory && accept && (
                 <>
                   <label className="upload-zone">
                     <Upload size={25} />
-                    <strong>
-                      {t(
-                        entryKind === "image"
-                          ? "Upload one image"
-                          : "Upload one video",
-                      )}
-                    </strong>
-                    <span>{t("25 MB maximum")}</span>
+                    <strong>{uploadLabel}</strong>
+                    <span>
+                      {acceptsText ? t("Optional") : t("Required")}
+                      {" · " + t("25 MB maximum")}
+                    </span>
                     <input
                       type="file"
-                      aria-label={t(
-                        entryKind === "image"
-                          ? "Upload one image"
-                          : "Upload one video",
-                      )}
-                      accept={
-                        entryKind === "image"
-                          ? ".jpg,.jpeg,.png,.gif,.webp"
-                          : ".mp4,.mov"
-                      }
+                      aria-label={uploadLabel}
+                      accept={accept}
                       onChange={(e) => {
                         const incoming = Array.from(e.target.files ?? []);
                         if (!incoming.length) return;
@@ -2273,10 +2289,8 @@ export default function Awards() {
                           e.target.value = "";
                           return;
                         }
-                        const validation = nominationError(
-                          entryCategory.types,
-                          entryKind,
-                          "",
+                        const validation = attachmentError(
+                          formats,
                           incoming.map((f) => f.type),
                         );
                         if (validation) {
@@ -2292,7 +2306,7 @@ export default function Awards() {
                   </label>
                   {files.map((file) => (
                     <div className="file-row" key={file.name}>
-                      {entryKind === "image" ? (
+                      {nominationKind(file.type) === "image" ? (
                         <ImageIcon size={17} />
                       ) : (
                         <Film size={17} />
@@ -2310,7 +2324,10 @@ export default function Awards() {
                         aria-label={t("Remove {filename}", {
                           filename: file.name,
                         })}
-                        onClick={() => setFiles([])}
+                        onClick={() => {
+                          setFiles([]);
+                          setNotice(null);
+                        }}
                       >
                         <X size={16} />
                       </button>
@@ -2353,7 +2370,9 @@ export default function Awards() {
             <div className="detail-cover">
               <CategoryArt theme={activeCategory.theme} />
             </div>
-            <p className="modal-description">{activeCategory.description}</p>
+            {activeCategory.description && (
+              <p className="modal-description">{activeCategory.description}</p>
+            )}
             <div className="detail-info">
               <span>
                 {activeCategory.entryCount}
@@ -2893,7 +2912,6 @@ function Introduction({
         )}
       </main>
       <footer className="intro-footer">
-        <span>{t("Big moments. Small trophies. Lasting friendships.")}</span>
         <span>FRIENDSHIP AWARDS</span>
       </footer>
     </div>

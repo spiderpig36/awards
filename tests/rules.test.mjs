@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readApiResponse } from "../lib/api-response.ts";
-import { nominationError } from "../lib/nomination.ts";
+import {
+  attachmentError,
+  nominationError,
+  uploadAccept,
+} from "../lib/nomination.ts";
 import { ceremonyViews } from "../lib/navigation.ts";
 import { invitationQuery, selectionQuery } from "../lib/invitations.ts";
 import { ceremonyPodium, quotePageCount } from "../lib/podium.ts";
@@ -15,7 +19,7 @@ function nominationRules() {
   );
   assert.match(
     nominationError(["text"], "text", "A quote", ["image/png"]),
-    /without a file/,
+    /not allowed/,
   );
   for (const kind of ["image", "video"]) {
     const mime = kind === "image" ? "image/png" : "video/mp4";
@@ -38,6 +42,40 @@ function nominationRules() {
   }
   assert.notEqual(nominationError(["image"], "text", "A quote", []), null);
   assert.notEqual(nominationError(["image", "text"], "", "", []), null);
+}
+
+/** Checks each nonempty combination of formats and the corresponding upload picker. */
+function mixedFormats() {
+  const formats = ["image", "video", "text"];
+  for (let mask = 1; mask < 8; mask++) {
+    const types = formats.filter((_, i) => mask & (1 << i));
+    const accept = uploadAccept(types);
+    const written = types.includes("text");
+    assert.equal(accept.includes(".jpg"), types.includes("image"));
+    assert.equal(accept.includes(".mov"), types.includes("video"));
+    assert.equal(
+      nominationError(types, undefined, "A quote", []) === null,
+      written,
+    );
+    assert.ok(nominationError(types, undefined, "  ", []));
+    const samples = ["image/jpeg", "video/mp4", "audio/mp3", "image/svg+xml"];
+    for (const mime of samples) {
+      const allowed =
+        (mime === "image/jpeg" && types.includes("image")) ||
+        (mime === "video/mp4" && types.includes("video"));
+      assert.equal(attachmentError(types, [mime]) === null, allowed);
+      assert.equal(
+        nominationError(types, undefined, "A title", [mime]) === null,
+        allowed,
+      );
+      assert.equal(
+        nominationError(types, undefined, "  ", [mime]) === null,
+        allowed && !written,
+      );
+      assert.ok(nominationError(types, undefined, "A title", [mime, mime]));
+    }
+  }
+  assert.ok(nominationError(formats, "image", "A title", ["video/mp4"]));
 }
 
 /** Verifies admins have only the active participant steps plus settings. */
@@ -93,10 +131,6 @@ function invitationLinks() {
       "https://awards.example/?invite=invalid",
       "https://awards.example",
     ),
-  );
-  assert.notEqual(
-    nominationError(["text", "image"], "text", "A quote", []),
-    null,
   );
 }
 
@@ -169,6 +203,7 @@ async function apiResponses() {
 
 test("API errors stay readable for JSON and non-JSON responses", apiResponses);
 test("nomination format requirements", nominationRules);
+test("all seven combinations of nomination formats", mixedFormats);
 test("admins and participants see only active ceremony steps", phaseNavigation);
 test("invitation links preserve the correct ceremony", invitationLinks);
 test("ceremony podium reveals tied ranks from third to first", podiumRules);

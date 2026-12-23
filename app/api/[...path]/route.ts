@@ -23,7 +23,9 @@ import {
 import {
   MAX_FILE_BYTES,
   MAX_MULTIPART_BYTES,
+  NOMINATION_KINDS,
   nominationError,
+  nominationKind,
 } from "@/lib/nomination";
 import { STARTERS, type Asset, type Category, type Entry } from "@/lib/types";
 
@@ -185,9 +187,9 @@ async function state(request: Request): Promise<Response> {
     types: JSON.parse(category.types),
     upvoted: Boolean(category.upvoted),
   }));
-  const textCategories = new Set(
+  const mixedCategories = new Set(
     categoryList
-      .filter(({ types }) => types.length === 1 && types[0] === "text")
+      .filter(({ types }) => types.length > 1 && types.includes("text"))
       .map(({ id }) => id),
   );
   const response = json({
@@ -195,14 +197,14 @@ async function state(request: Request): Promise<Response> {
     categories: categoryList,
     entries: entries.map((entry) => {
       const attachments = assets.filter((asset) => asset.entryId === entry.id);
-      const isText =
-        entry.kind === "text" ||
-        (entry.kind === null &&
-          !attachments.length &&
-          textCategories.has(entry.categoryId));
+      const hasMediaTitle = attachments.length > 0 && !!entry.title;
+      const separateTitle =
+        hasMediaTitle && !mixedCategories.has(entry.categoryId);
       return {
         ...entry,
-        title: isText ? "" : entry.title,
+        title: separateTitle ? entry.title : "",
+        text: hasMediaTitle ? (separateTitle ? "" : entry.title) : entry.text,
+        description: entry.description || (hasMediaTitle ? entry.text : ""),
         assets: attachments,
         ...(showResults
           ? { votes: tallies.find((t) => t.entryId === entry.id)?.count ?? 0 }
@@ -666,12 +668,11 @@ async function mutate(
     const types = input.types !== undefined ? input.types : [input.type];
     if (
       !Array.isArray(types) ||
-      types.length !== 1 ||
-      !["image", "video", "text"].includes(String(types[0]))
+      !types.length ||
+      new Set(types).size !== types.length ||
+      !types.every((type) => NOMINATION_KINDS.includes(type))
     )
-      throw new AppError(
-        "Choose exactly one category type: Text, Image, or Video.",
-      );
+      throw new AppError("Choose at least one format.");
     const theme = Number(input.theme);
     const result = await db()
       .prepare(
@@ -681,7 +682,7 @@ async function mutate(
         crypto.randomUUID(),
         award.id,
         field(input.title, "Category name", 70),
-        field(input.description, "Description", 250),
+        field(input.description ?? "", "Description", 250, 0),
         JSON.stringify(types),
         Number.isInteger(theme) && theme >= 0 && theme < 6 ? theme : 0,
         user.id,
@@ -730,7 +731,14 @@ async function mutate(
     if (!category)
       throw new AppError("Category not found in this ceremony.", 404);
     const types: string[] = JSON.parse(category.types);
-    const text = field(input.text ?? "", "Nomination text", 5000, 0);
+    const acceptsText = types.includes("text");
+    const mixed = acceptsText && types.length > 1;
+    const text = field(
+      input.text ?? (mixed ? input.title : undefined) ?? "",
+      "Nomination text",
+      5000,
+      0,
+    );
     const ids = input.assetIds === undefined ? [] : input.assetIds;
     if (
       !Array.isArray(ids) ||
@@ -752,16 +760,20 @@ async function mutate(
       : [];
     if (files.length !== ids.length)
       throw new AppError("The file is unavailable. Please upload it again.");
-    const kind = types[0];
-    if (input.kind !== undefined && input.kind !== kind)
-      throw new AppError(`This category requires a ${kind} nomination.`);
     const validation = nominationError(
       types,
-      kind,
+      input.kind,
       text,
       files.map((f) => f.type),
     );
     if (validation) throw new AppError(validation);
+    const kind = nominationKind(files[0]?.type);
+    const description = field(
+      input.description ?? (acceptsText ? "" : text),
+      "Description",
+      5000,
+      0,
+    );
     const id = crypto.randomUUID();
     const assetCondition = files.length
       ? " AND EXISTS(SELECT 1 FROM assets WHERE id=? AND userId=? AND entryId IS NULL)"
@@ -769,15 +781,16 @@ async function mutate(
     const statements = [
       db()
         .prepare(
-          `INSERT INTO entries(id,kind,categoryId,title,nominee,text,userId,createdAt) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ceremony WHERE id=? AND phase='nominations')${assetCondition}`,
+          `INSERT INTO entries(id,kind,categoryId,title,nominee,text,description,userId,createdAt) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ceremony WHERE id=? AND phase='nominations')${assetCondition}`,
         )
         .bind(
           id,
           kind,
           categoryId,
-          kind === "text" ? "" : field(input.title, "Entry title", 120),
+          acceptsText ? "" : field(input.title, "Entry title", 120),
           field(input.nominee, "Nominee", 100),
-          text,
+          acceptsText ? text : "",
+          description,
           user.id,
           Date.now(),
           award.id,

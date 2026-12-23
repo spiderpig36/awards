@@ -75,10 +75,11 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_outgoing_solo.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_stiff_shatterstar.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0004_magenta_calypso.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0005_entry_description.sql
 npm run dev
 ```
 
-The development server prints its loopback address, normally `http://localhost:5173`. For a new database, apply the migrations above in order. For an existing database, apply only unapplied migrations, then run the legacy membership backfill with the same D1 command and `--file scripts/backfill-legacy-members.sql`. For existing mixed-format categories, also run `scripts/normalize-category-types.sql` with the same D1 command. Subsequent schema changes use `npm run db:generate` and new, unapplied migration files. Production data and local development data are separate.
+The development server prints its loopback address, normally `http://localhost:5173`. For a new database, apply the migrations above in order. For an existing database, apply only unapplied migrations, then run the legacy membership backfill with the same D1 command and `--file scripts/backfill-legacy-members.sql`. Subsequent schema changes use `npm run db:generate` and new, unapplied migration files. Production data and local development data are separate.
 
 The checked-in `.openai/hosting.json` identifies the private Sites deployment. Sites provisions D1 and R2 and applies the packaged schema migrations. The starter's Sites build integration and dispatch-owned authentication routes are preserved. The app's requested password and Google/Apple account system is an additional application identity layer; it does not change the hosting audience. Sharing the private Site with guests is a separate hosting access choice.
 
@@ -109,13 +110,13 @@ References: [Google OpenID Connect](https://developers.google.com/identity/openi
 
 ## Nomination formats and uploads
 
-Every category has exactly one type: Text, Image, or Video. Its nomination form is determined by that type; there is no separate format selector on submissions:
+Select any combination of Text, Image and Video when proposing a category. Both category and nomination descriptions are optional. Each nomination requires a nominee.
 
-- **Text** requires the full nomination text and the nominee's name.
-- **Image** requires a title and exactly one image. The description is optional.
-- **Video** requires a title and exactly one video. The description is optional.
+- **Text only** requires nomination text and has no upload or separate title.
+- **Text with Image or Video, or both** uses one required **Title/Nomination Text** field. A single file of an enabled type is optional. The ceremony displays the shared field in large gold type, with the description in smaller type below, whether or not a file was attached.
+- **Image or Video without Text** requires a title and exactly one file of an enabled type.
 
-The form and API enforce the same rules, and requests to create a category with multiple types are rejected. Existing mixed-format categories can be normalized using `scripts/normalize-category-types.sql`, which retains the first configured type without deleting existing nominations. Uploads are limited to one file per nomination, up to 25 MB. Supported formats are JPEG, PNG, GIF, WebP, MP4, and MOV. Byte signatures and ownership are validated on the server. Files are stored in R2 and served through authenticated routes with byte-range support. Browser playback depends on the codec inside a video; there is no transcoding service.
+The form and API enforce the same format rules. Uploads are limited to one file per nomination, up to 25 MB. Supported formats are JPEG, PNG, GIF, WebP, MP4, and MOV. Byte signatures and ownership are validated on the server. Files are stored in R2 and served through authenticated routes with byte-range support. Browser playback depends on the codec inside a video; there is no transcoding service.
 
 During nomination, only the submitter and the ceremony admin can read an entry or its media. During voting, joined participants can read selected categories' entries. An admin in another ceremony does not gain access. Unselected entries remain private. Unsubmitted files stay staged; automatic orphan cleanup is not included.
 
@@ -134,6 +135,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0002_outgoing_solo.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0003_stiff_shatterstar.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0004_magenta_calypso.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0005_entry_description.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/friendship-tests --ip 127.0.0.1 --inspector-port 0 --port 8788
 ```
 
@@ -143,6 +145,6 @@ In another terminal:
 node --test tests/rules.test.mjs tests/ceremony.test.mjs
 ```
 
-Use a fresh test state directory for a second run. Tests cover account-first invitation acceptance, signed-in creation, admin-only invitation generation, reusable links, private invitation previews, invalid links, single-type category validation, public account creation, independent ceremonies, ceremony-specific admin roles, membership, CSRF, proposals, unique upvotes, mandatory text, exactly one matching media file, asset ownership, range requests, entry visibility, ceremony isolation, selected ballots, changeable votes, private tallies, deadlines, shared ties, logout, password login, and phase-specific participant menus.
+Use a fresh test state directory for a second run. Tests cover account-first invitation acceptance, signed-in creation, admin-only invitation generation, reusable links, private invitation previews, invalid links, multi-select category validation, public account creation, independent ceremonies, ceremony-specific admin roles, membership, CSRF, proposals, unique upvotes, combined titles and nomination text, optional descriptions, required and optional uploads, asset ownership, range requests, entry visibility, ceremony isolation, selected ballots, changeable votes, private tallies, deadlines, shared ties, logout, password login, and phase-specific participant menus.
 
 Sessions use opaque tokens stored as SHA-256 digests, HttpOnly cookies, and a thirty-day expiry. Passwords use salted PBKDF2-SHA256 with 100,000 iterations, the Workers Web Crypto limit. Authentication, proposals, entries, and uploads have database-backed rate limits. No password recovery or email-delivery service is configured.

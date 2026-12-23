@@ -52,6 +52,11 @@ function client() {
               ? values
               : JSON.stringify(values),
       });
+      assert.match(
+        response.headers.get("content-type") ?? "",
+        /application\/json/,
+        `${path} returned HTTP ${response.status} instead of a JSON response`,
+      );
       const result = await response.json();
       assert.ok(
         [expected].flat().includes(response.status),
@@ -103,6 +108,87 @@ function fileForm(kind = "image", size) {
     kind === "image" ? "memory.png" : "clip.mp4",
   );
   return form;
+}
+
+/** Exercises optional uploads, shared titles, descriptions and voting in mixed categories.
+ * @param host Client signed into a separate, empty award.
+ * @returns Resolves after checking saved entries and their ballot.
+ */
+async function mixedNominations(host) {
+  const types = ["video", "text", "image"];
+  await host.request("categories", { title: "Any format", types });
+  await host.request("categories", {
+    title: "Media",
+    types: ["image", "video"],
+  });
+  const { categories } = await host.request("state");
+  const mixed = categories.find((category) => category.title === "Any format");
+  const media = categories.find((category) => category.title === "Media");
+  assert.deepEqual(mixed.types, types);
+  assert.equal(mixed.description, "");
+  const base = { categoryId: mixed.id, nominee: "Pat" };
+  const image = await host.request("upload", fileForm(), 201);
+  const video = await host.request("upload", fileForm("video"), 201);
+  await host.request("entries", { ...base, description: "Only context" }, 400);
+  await host.request(
+    "entries",
+    { ...base, text: " ", assetIds: [image.id] },
+    400,
+  );
+  await host.request(
+    "entries",
+    {
+      ...base,
+      text: "A little bit of everything",
+      assetIds: [image.id, video.id],
+    },
+    400,
+  );
+  await host.request("entries", {
+    ...base,
+    text: "Just words",
+    description: "A quiet day",
+  });
+  await host.request("entries", {
+    ...base,
+    text: "A photo finish",
+    assetIds: [image.id],
+    description: "At the park",
+  });
+  await host.request("entries", {
+    ...base,
+    title: "On film",
+    assetIds: [video.id],
+  });
+  const mediaEntry = { ...base, categoryId: media.id, title: "Media only" };
+  await host.request("entries", { ...mediaEntry, text: "No file" }, 400);
+  const otherVideo = await host.request("upload", fileForm("video"), 201);
+  await host.request("entries", { ...mediaEntry, assetIds: [otherVideo.id] });
+  await host.request("admin/start", {
+    categoryIds: [mixed.id, media.id],
+    endsAt: Date.now() + 90000,
+  });
+  const { entries } = await host.request("state");
+  const photo = entries.find((entry) => entry.kind === "image");
+  assert.equal(photo.text, "A photo finish");
+  assert.equal(photo.title, "");
+  assert.equal(photo.description, "At the park");
+  assert.equal(photo.assets[0].id, image.id);
+  const words = entries.find((entry) => entry.kind === "text");
+  assert.equal(words.text, "Just words");
+  assert.equal(words.description, "A quiet day");
+  assert.equal(words.assets.length, 0);
+  const film = entries.find((entry) => entry.text === "On film");
+  assert.equal(film.kind, "video");
+  assert.equal(film.description, "");
+  assert.equal(
+    entries.find((entry) => entry.categoryId === media.id).title,
+    "Media only",
+  );
+  await host.request("vote", { entryId: photo.id });
+  await host.request("admin/close", {});
+  const results = await host.request("state");
+  assert.equal(results.entries.find((entry) => entry.id === photo.id).votes, 1);
 }
 
 /** Verifies ceremony isolation, creator roles, exact nomination formats, and deadline behavior.
@@ -176,6 +262,7 @@ async function ceremonyLifecycle() {
   secondHost.select(second.ceremonyId);
   assert.equal((await secondHost.request("state")).ceremony.canManage, true);
   assert.equal((await secondHost.request("state")).categories.length, 0);
+  await mixedNominations(secondHost);
   const invitation = await host.request("admin/invites", {}, 201);
   guest.invite(invitation.url);
   const invitationState = await guest.request("state");
@@ -252,10 +339,10 @@ async function ceremonyLifecycle() {
     403,
     otherOrigin.origin,
   );
-  for (const types of [[], ["text", "image"], ["text", "text"], ["invalid"]])
+  for (const types of [[], ["text", "invalid"], ["text", "text"], [["text"]]])
     await member.request(
       "categories",
-      { title: "Invalid category", description: "Must have one type.", types },
+      { title: "Invalid category", types },
       400,
     );
   await member.request("categories", {

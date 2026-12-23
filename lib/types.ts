@@ -27,6 +27,7 @@ export type Entry = {
   title: string;
   nominee: string;
   text: string;
+  description: string;
   userId: string;
   createdAt: number;
   author: string;
