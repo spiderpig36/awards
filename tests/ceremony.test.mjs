@@ -191,6 +191,72 @@ async function mixedNominations(host) {
   assert.equal(results.entries.find((entry) => entry.id === photo.id).votes, 1);
 }
 
+/** Checks duplicate flags, private media, deletion and award-specific permissions.
+ * @param host Organizer of the test award.
+ * @param member Participant submitting the test entries.
+ * @param categoryId Image category containing one eligible entry.
+ * @param imageId Staged attachment for the duplicate.
+ * @param foreignId Nomination owned by another award.
+ * @returns Identifier of the duplicate retained for read-only review.
+ * @throws AssertionError If a moderation or visibility rule fails.
+ */
+async function moderateNominations(
+  host,
+  member,
+  categoryId,
+  imageId,
+  foreignId,
+) {
+  const base = { categoryId, nominee: "Riley", title: "Another photograph" };
+  await member.request("entries", { ...base, assetIds: [imageId] });
+  const saved = await host.request("state");
+  const entryId = saved.entries.find((e) => e.assets[0]?.id === imageId).id;
+  const flag = { entryId, duplicate: true };
+  await member.request("admin/duplicate", flag, 403);
+  await member.request("admin/delete-entry", { entryId }, 403);
+  await host.request("admin/duplicate", { ...flag, entryId: foreignId }, 404);
+  await host.request("admin/delete-entry", { entryId: foreignId }, 404);
+  await host.request("admin/duplicate", { entryId, duplicate: "false" }, 400);
+  for (const duplicate of [true, false, true]) {
+    await host.request("admin/duplicate", { entryId, duplicate });
+    const state = await member.request("state");
+    assert.equal(
+      state.entries.find((e) => e.id === entryId).duplicate,
+      duplicate,
+    );
+    const category = state.categories.find((c) => c.id === categoryId);
+    assert.equal(category.entryCount, 2);
+    assert.equal(category.eligibleCount, duplicate ? 1 : 2);
+  }
+  const original = saved.entries.find(
+    (e) => e.categoryId === categoryId && e.id !== entryId,
+  );
+  await host.request("admin/duplicate", { ...flag, entryId: original.id });
+  await host.request(
+    "admin/start",
+    {
+      categoryIds: [categoryId],
+      endsAt: Date.now() + 90000,
+    },
+    400,
+  );
+  await host.request("admin/duplicate", {
+    entryId: original.id,
+    duplicate: false,
+  });
+  const removed = await member.request("upload", fileForm(), 201);
+  await member.request("entries", { ...base, assetIds: [removed.id] });
+  const before = await host.request("state");
+  const target = before.entries.find((e) => e.assets[0]?.id === removed.id);
+  await host.request("admin/delete-entry", { entryId: target.id });
+  assert.equal((await member.media(removed.id)).status, 404);
+  assert.equal(
+    (await host.request("state")).entries.length,
+    saved.entries.length,
+  );
+  return entryId;
+}
+
 /** Verifies ceremony isolation, creator roles, exact nomination formats, and deadline behavior.
  * @returns Resolves after the complete ceremony lifecycle succeeds.
  */
@@ -665,8 +731,16 @@ async function ceremonyLifecycle() {
     { categoryIds: [ownCategory.id], endsAt: Date.now() + 90000 },
     400,
   );
+  const duplicateId = await moderateNominations(
+    host,
+    member,
+    imageCategory.id,
+    secondImage.id,
+    ownFirst.id,
+  );
   const endsAt = Date.now() + 61000;
   for (const voteLimits of [
+    { [imageCategory.id]: 2 },
     { [quote.id]: 0 },
     { [quote.id]: 1.5 },
     { [quote.id]: 4 },
@@ -685,6 +759,25 @@ async function ceremonyLifecycle() {
   state = await other.request("state");
   assert.equal(state.ceremony.phase, "voting");
   assert.equal(state.entries.length, 4);
+  assert.equal(state.duplicateEntries, undefined);
+  assert.equal(
+    state.categories.find((c) => c.id === imageCategory.id).entryCount,
+    1,
+  );
+  assert.equal((await other.media(secondImage.id)).status, 404);
+  assert.equal((await host.media(secondImage.id)).status, 200);
+  for (const account of [host, member, other]) {
+    const ballot = await account.request("state");
+    assert.ok(!ballot.entries.some((e) => e.id === duplicateId));
+    await account.request("vote", { entryId: duplicateId }, 404);
+  }
+  const locked = { entryId: duplicateId, duplicate: false };
+  await host.request("admin/duplicate", locked, 409);
+  await host.request("admin/delete-entry", { entryId: first.id }, 409);
+  assert.equal(
+    (await host.request("state")).duplicateEntries[0].id,
+    duplicateId,
+  );
   assert.equal(state.categories.find((c) => c.id === quote.id).voteLimit, 2);
   assert.equal(
     state.categories.find((c) => c.id === imageCategory.id).voteLimit,
@@ -737,6 +830,9 @@ async function ceremonyLifecycle() {
   );
   assert.ok(state.entries.every((e) => e.votes === undefined));
   const results = await host.request("state");
+  assert.equal(results.duplicateEntries[0].id, duplicateId);
+  await host.request("admin/duplicate", locked, 409);
+  await host.request("admin/delete-entry", { entryId: first.id }, 409);
   assert.equal(results.entries.find((e) => e.id === first.id).votes, 1);
   assert.equal(results.entries.find((e) => e.id === secondEntry.id).votes, 1);
   await member.request("admin/reveal", {}, 403);

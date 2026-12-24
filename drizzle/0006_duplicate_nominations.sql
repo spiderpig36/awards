@@ -1,0 +1,1 @@
+ALTER TABLE `entries` ADD `duplicate` integer DEFAULT false NOT NULL;

@@ -102,7 +102,8 @@ async function state(request: Request): Promise<Response> {
         `SELECT c.*,u.name AS creator,
     (SELECT COUNT(*) FROM upvotes p WHERE p.categoryId=c.id) AS upvotes,
     EXISTS(SELECT 1 FROM upvotes p WHERE p.categoryId=c.id AND p.userId=?) AS upvoted,
-    (SELECT COUNT(*) FROM entries e WHERE e.categoryId=c.id) AS entryCount
+    (SELECT COUNT(*) FROM entries e WHERE e.categoryId=c.id) AS entryCount,
+    (SELECT COUNT(*) FROM entries e WHERE e.categoryId=c.id AND e.duplicate=0) AS eligibleCount
     FROM categories c JOIN users u ON u.id=c.creatorId WHERE COALESCE(c.ceremonyId,1)=? ORDER BY c.createdAt,c.id`,
       )
       .bind(user.id, ceremony.id)
@@ -112,8 +113,10 @@ async function state(request: Request): Promise<Response> {
   ).results;
   const visibility = admin
     ? "1=1"
-    : "e.userId=? OR (c.included=1 AND ?!='nominations')";
-  const parameters = [ceremony.id, ...(admin ? [] : [user.id, ceremony.phase])];
+    : ceremony.phase === "nominations"
+      ? "e.userId=?"
+      : "e.duplicate=0 AND (e.userId=? OR c.included=1)";
+  const parameters = admin ? [ceremony.id] : [ceremony.id, user.id];
   const entries = (
     await db()
       .prepare(
@@ -184,6 +187,10 @@ async function state(request: Request): Promise<Response> {
     .first();
   const categoryList: Category[] = categories.map((category) => ({
     ...category,
+    entryCount:
+      ceremony.phase === "nominations"
+        ? category.entryCount
+        : category.eligibleCount,
     types: JSON.parse(category.types),
     upvoted: Boolean(category.upvoted),
   }));
@@ -192,25 +199,33 @@ async function state(request: Request): Promise<Response> {
       .filter(({ types }) => types.length > 1 && types.includes("text"))
       .map(({ id }) => id),
   );
+  const nominations = entries.map((entry) => {
+    const attachments = assets.filter((asset) => asset.entryId === entry.id);
+    const hasMediaTitle = attachments.length > 0 && !!entry.title;
+    const separateTitle =
+      hasMediaTitle && !mixedCategories.has(entry.categoryId);
+    return {
+      ...entry,
+      duplicate: Boolean(entry.duplicate),
+      title: separateTitle ? entry.title : "",
+      text: hasMediaTitle ? (separateTitle ? "" : entry.title) : entry.text,
+      description: entry.description || (hasMediaTitle ? entry.text : ""),
+      assets: attachments,
+      ...(showResults
+        ? { votes: tallies.find((t) => t.entryId === entry.id)?.count ?? 0 }
+        : {}),
+    };
+  });
+  const reviewing = admin && ceremony.phase !== "nominations";
   const response = json({
     ...base,
     categories: categoryList,
-    entries: entries.map((entry) => {
-      const attachments = assets.filter((asset) => asset.entryId === entry.id);
-      const hasMediaTitle = attachments.length > 0 && !!entry.title;
-      const separateTitle =
-        hasMediaTitle && !mixedCategories.has(entry.categoryId);
-      return {
-        ...entry,
-        title: separateTitle ? entry.title : "",
-        text: hasMediaTitle ? (separateTitle ? "" : entry.title) : entry.text,
-        description: entry.description || (hasMediaTitle ? entry.text : ""),
-        assets: attachments,
-        ...(showResults
-          ? { votes: tallies.find((t) => t.entryId === entry.id)?.count ?? 0 }
-          : {}),
-      };
-    }),
+    entries: reviewing
+      ? nominations.filter((entry) => !entry.duplicate)
+      : nominations,
+    duplicateEntries: reviewing
+      ? nominations.filter((entry) => entry.duplicate)
+      : undefined,
     votes: votesByCategory,
     members,
     stats,
@@ -238,12 +253,13 @@ async function media(request: Request, id: string): Promise<Response> {
   const user = await requireUser(request);
   const asset = await db()
     .prepare(
-      "SELECT a.*,c.included,COALESCE(c.ceremonyId,1) AS ceremonyId,aw.ownerId,aw.phase FROM assets a LEFT JOIN entries e ON e.id=a.entryId LEFT JOIN categories c ON c.id=e.categoryId LEFT JOIN ceremony aw ON c.id IS NOT NULL AND aw.id=COALESCE(c.ceremonyId,1) WHERE a.id=?",
+      "SELECT a.*,e.duplicate,c.included,COALESCE(c.ceremonyId,1) AS ceremonyId,aw.ownerId,aw.phase FROM assets a LEFT JOIN entries e ON e.id=a.entryId LEFT JOIN categories c ON c.id=e.categoryId LEFT JOIN ceremony aw ON c.id IS NOT NULL AND aw.id=COALESCE(c.ceremonyId,1) WHERE a.id=?",
     )
     .bind(id)
     .first<
       Asset & {
         userId: string;
+        duplicate: number;
         included: number;
         ceremonyId: number;
         ownerId: string;
@@ -260,7 +276,12 @@ async function media(request: Request, id: string): Promise<Response> {
     !asset ||
     (asset.ownerId !== user.id &&
       asset.userId !== user.id &&
-      !(participant && asset.included && asset.phase !== "nominations"))
+      !(
+        participant &&
+        !asset.duplicate &&
+        asset.included &&
+        asset.phase !== "nominations"
+      ))
   )
     throw new AppError("This upload is not available.", 404);
   if (!env.BUCKET) throw new AppError("File storage is unavailable.", 503);
@@ -427,6 +448,17 @@ async function purgeAwardMedia(): Promise<void> {
   }
 }
 
+/** Queues stored files for removal and revokes access in the same transaction.
+ * @param entries Parameterized query selecting the entries being deleted.
+ * @returns Ordered SQL statements for the deletion batch.
+ */
+function removeEntryMedia(entries: string): string[] {
+  return [
+    `INSERT OR IGNORE INTO award_media_deletions(id) SELECT id FROM assets WHERE entryId IN (${entries})`,
+    `DELETE FROM assets WHERE entryId IN (${entries})`,
+  ];
+}
+
 /** Removes an owned award and its dependent records in a single database transaction.
  * @param awardId The explicitly selected ceremony identifier.
  * @param ownerId The signed-in creator's account identifier.
@@ -438,8 +470,7 @@ async function deleteAward(awardId: number, ownerId: string): Promise<void> {
   const categories = `SELECT id FROM categories WHERE COALESCE(ceremonyId,1) IN (${award})`;
   const entries = `SELECT id FROM entries WHERE categoryId IN (${categories})`;
   const queries = [
-    `INSERT OR IGNORE INTO award_media_deletions(id) SELECT id FROM assets WHERE entryId IN (${entries})`,
-    `DELETE FROM assets WHERE entryId IN (${entries})`,
+    ...removeEntryMedia(entries),
     `DELETE FROM votes WHERE categoryId IN (${categories}) OR entryId IN (${entries})`,
     `DELETE FROM upvotes WHERE categoryId IN (${categories})`,
     `DELETE FROM entries WHERE categoryId IN (${categories})`,
@@ -642,6 +673,37 @@ async function mutate(
     await deleteAward(award.id, user.id);
     return json({ ok: true });
   }
+  if (path === "admin/duplicate" || path === "admin/delete-entry") {
+    await requirePhase(request, "nominations");
+    const entryId = field(input.entryId, "Entry");
+    const target = `SELECT e.id FROM entries e JOIN categories c ON c.id=e.categoryId
+      JOIN ceremony a ON a.id=COALESCE(c.ceremonyId,1)
+      WHERE e.id=?1 AND a.id=?2 AND a.ownerId=?3 AND a.phase='nominations'`;
+    const parameters = [entryId, award.id, user.id];
+    const database = db();
+    if (path === "admin/duplicate") {
+      if (typeof input.duplicate !== "boolean")
+        throw new AppError("Choose whether this nomination is a duplicate.");
+      const result = await database
+        .prepare(`UPDATE entries SET duplicate=?4 WHERE id IN (${target})`)
+        .bind(...parameters, Number(input.duplicate))
+        .run();
+      if (!result.meta.changes)
+        throw new AppError("This nomination is unavailable.", 404);
+    } else {
+      const queries = [
+        ...removeEntryMedia(target),
+        `DELETE FROM entries WHERE id IN (${target})`,
+      ];
+      const results = await database.batch(
+        queries.map((query) => database.prepare(query).bind(...parameters)),
+      );
+      if (!results.at(-1)?.meta.changes)
+        throw new AppError("This nomination is unavailable.", 404);
+      waitUntil(purgeAwardMedia());
+    }
+    return json({ ok: true });
+  }
   if (path === "join") {
     await db()
       .prepare(
@@ -816,7 +878,7 @@ async function mutate(
     const entryId = field(input.entryId, "Entry");
     const entry = await db()
       .prepare(
-        "SELECT e.categoryId,c.voteLimit FROM entries e JOIN categories c ON c.id=e.categoryId WHERE e.id=? AND c.included=1 AND COALESCE(c.ceremonyId,1)=?",
+        "SELECT e.categoryId,c.voteLimit FROM entries e JOIN categories c ON c.id=e.categoryId WHERE e.id=? AND e.duplicate=0 AND c.included=1 AND COALESCE(c.ceremonyId,1)=?",
       )
       .bind(entryId, award.id)
       .first<{ categoryId: string; voteLimit: number }>();
@@ -892,7 +954,7 @@ async function mutate(
     const valid = await db()
       .prepare(
         `SELECT c.id,c.voteLimit,COUNT(e.id) AS entryCount
-         FROM categories c JOIN entries e ON e.categoryId=c.id
+         FROM categories c JOIN entries e ON e.categoryId=c.id AND e.duplicate=0
          WHERE COALESCE(c.ceremonyId,1)=? AND c.id IN (SELECT value FROM json_each(?))
          GROUP BY c.id`,
       )
@@ -937,25 +999,32 @@ async function mutate(
       throw new AppError(
         "Choose a voting deadline between one minute and one year from now.",
       );
+    const limits = JSON.stringify(voteLimits);
+    const ready = `WITH ballot AS (SELECT key AS categoryId, value AS voteLimit FROM json_each(?1)),
+      ready AS (SELECT id FROM ceremony WHERE id=?2 AND phase='nominations'
+        AND NOT EXISTS(SELECT 1 FROM ballot b WHERE b.voteLimit > (
+          SELECT COUNT(*) FROM entries e WHERE e.categoryId=b.categoryId AND e.duplicate=0
+        )))`;
     const result = await db().batch([
       db()
         .prepare(
-          `WITH ballot AS (SELECT key AS categoryId, value AS voteLimit FROM json_each(?))
-           UPDATE categories
+          `${ready} UPDATE categories
            SET included=EXISTS(SELECT 1 FROM ballot WHERE categoryId=categories.id),
                voteLimit=COALESCE((SELECT ballot.voteLimit FROM ballot WHERE categoryId=categories.id), categories.voteLimit)
-           WHERE COALESCE(ceremonyId,1)=?
-             AND EXISTS(SELECT 1 FROM ceremony WHERE id=? AND phase='nominations')`,
+           WHERE COALESCE(ceremonyId,1) IN (SELECT id FROM ready)`,
         )
-        .bind(JSON.stringify(voteLimits), award.id, award.id),
+        .bind(limits, award.id),
       db()
         .prepare(
-          "UPDATE ceremony SET phase='voting',endsAt=? WHERE id=? AND phase='nominations'",
+          `${ready} UPDATE ceremony SET phase='voting',endsAt=?3 WHERE id IN (SELECT id FROM ready)`,
         )
-        .bind(endsAt, award.id),
+        .bind(limits, award.id, endsAt),
     ]);
     if (!result[1].meta.changes)
-      throw new AppError("Voting has already been started.", 409);
+      throw new AppError(
+        "The ballot changed. Review the categories and try again.",
+        409,
+      );
   } else if (path === "admin/close") {
     await requirePhase(request, "voting");
     await db()

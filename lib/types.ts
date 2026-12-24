@@ -17,12 +17,14 @@ export type Category = {
   upvotes: number;
   upvoted: boolean;
   entryCount: number;
+  eligibleCount: number;
   creator: string;
 };
 export type Asset = { id: string; name: string; type: string; size: number };
 export type Entry = {
   id: string;
   kind: string | null;
+  duplicate: boolean;
   categoryId: string;
   title: string;
   nominee: string;
@@ -47,6 +49,7 @@ export type AppState = {
     | null;
   categories: Category[];
   entries: Entry[];
+  duplicateEntries?: Entry[];
   members?: Pick<User, "id" | "name">[];
   votes: Record<string, string[]>;
   providers: { google: boolean; apple: boolean };

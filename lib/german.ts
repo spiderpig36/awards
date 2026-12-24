@@ -42,10 +42,19 @@ export const german: Record<string, string> = {
   "Add a category": "Kategorie hinzufügen",
   "Next up: Voting": "Als Nächstes folgt die Abstimmung",
   "YOUR VOICE, YOUR WINNERS": "DEINE STIMME ZÄHLT",
-  "Cast a little recognition.": "Stimme für deine Favoriten",
+  "{done} of {total} categories complete":
+    "{done} von {total} Kategorien abgeschlossen",
+  "Votes left": "Stimmen übrig",
+  Completed: "Abgeschlossen",
+  "Not started": "Noch offen",
+  "{used} of {total} used": "{used} von {total} vergeben",
+  "1 vote left": "1 Stimme übrig",
+  "{count} votes left": "{count} Stimmen übrig",
+  "All votes cast": "Alle Stimmen abgegeben",
+  "Review votes": "Stimmen überprüfen",
   Categories: "Kategorien",
-  "Each category shows how many votes you have left. You can change your picks until the deadline.":
-    "Jede Kategorie zeigt, wie viele Stimmen du noch hast. Bis zum Ende der Abstimmung kannst du deine Auswahl ändern.",
+  "You can change your votes until the deadline.":
+    "Bis zum Ende der Abstimmung kannst du deine Auswahl ändern.",
   "Category filter": "Kategoriefilter",
   "All categories": "Alle Kategorien",
   "Most loved": "Beliebteste",
@@ -70,8 +79,8 @@ export const german: Record<string, string> = {
   "Propose a category": "Kategorie vorschlagen",
   "YOUR LITTLE HALL OF FAME": "DEINE NOMINIERUNGEN",
   "The moments you put forward.": "Deine eingereichten Momente",
-  "Your nominations live here. Everyone gets to see the full lineup when voting opens.":
-    "Hier findest du deine Nominierungen. Sobald die Abstimmung beginnt, können alle die ausgewählten Beiträge sehen.",
+  "Your nominations appear here. Entries marked as duplicates stay off the ballot.":
+    "Hier findest du deine Nominierungen. Als Duplikat markierte Beiträge stehen nicht zur Wahl.",
   "Submit an entry": "Beitrag einreichen",
   "Your next “remember when?” starts here.": "Du hast noch nichts nominiert.",
   "Nominate an unforgettable photo, a legendary video, or a quote the group will never let go.":
@@ -126,7 +135,19 @@ export const german: Record<string, string> = {
   "Copy invitation link": "Einladungslink kopieren",
   "Email invitation": "Einladung per E-Mail",
   "People in the party": "Teilnehmende",
-  "Moments submitted": "Eingereichte Momente",
+  "Review nominations": "Nominierungen prüfen",
+  "eligible for voting ·": "zur Wahl ·",
+  "Voting has started. Nominations are now read-only.":
+    "Seit Beginn der Abstimmung können Nominierungen nur noch angesehen werden.",
+  "Duplicate · Excluded from voting":
+    "Duplikat · Von der Abstimmung ausgeschlossen",
+  Duplicate: "Duplikat",
+  "Delete nomination": "Nominierung löschen",
+  "Permanently delete this nomination and any attached file?":
+    "Diese Nominierung und die angehängte Datei endgültig löschen?",
+  "Keep nomination": "Nominierung behalten",
+  "Confirm deletion": "Löschen bestätigen",
+  "Nomination deleted.": "Nominierung gelöscht.",
   "Votes cast": "Abgegebene Stimmen",
   "Voting is live. Time to make some tough choices.": "Die Abstimmung läuft.",
   "Build your ballot": "Abstimmung vorbereiten",
@@ -243,8 +264,8 @@ export const german: Record<string, string> = {
   "Uploading & submitting…": "Wird hochgeladen und eingereicht …",
   "Nominate this moment": "Diesen Moment nominieren",
   "category upvotes": "Likes für die Kategorie",
-  "Host view: you can review all entries before voting.":
-    "Als Organisator kannst du alle Beiträge vor Beginn der Abstimmung ansehen.",
+  "Duplicates stay in My submissions and are excluded from voting.":
+    "Duplikate bleiben unter „Meine Beiträge“ sichtbar und stehen nicht zur Wahl.",
   "Only your own entries appear until voting opens.":
     "Bis zur Abstimmung siehst du hier nur deine eigenen Beiträge.",
   "This category wasn't selected for the final ballot.":
@@ -515,7 +536,11 @@ export const german: Record<string, string> = {
     "Die Anzahl der Stimmen pro Person muss eine ganze Zahl zwischen 1 und der Anzahl der Beiträge in der Kategorie sein.",
   "Choose a voting deadline between one minute and one year from now.":
     "Wähle eine Frist zwischen einer Minute und einem Jahr ab jetzt.",
-  "Voting has already been started.": "Die Abstimmung wurde bereits gestartet.",
+  "Choose whether this nomination is a duplicate.":
+    "Gib an, ob diese Nominierung ein Duplikat ist.",
+  "This nomination is unavailable.": "Diese Nominierung ist nicht verfügbar.",
+  "The ballot changed. Review the categories and try again.":
+    "Die Auswahl hat sich geändert. Prüfe die Kategorien und versuche es erneut.",
   "Invalid sign-in request.": "Ungültige Anmeldeanfrage.",
   "Please try again.": "Versuche es erneut.",
   "The server rejected this request because it was too large.":

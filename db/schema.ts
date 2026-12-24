@@ -119,6 +119,7 @@ export const entries = sqliteTable("entries", {
   nominee: text().notNull(),
   text: text().notNull(),
   description: text().notNull().default(""),
+  duplicate: integer({ mode: "boolean" }).notNull().default(false),
   userId: text()
     .notNull()
     .references(() => users.id),

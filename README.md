@@ -16,7 +16,9 @@ The interface supports English and German. It uses the first supported browser l
 
 Participants see only the current menu step: **Nomination**, **Voting**, or **The Ceremony**. During nomination they also see **My submissions**. Their view advances automatically when the host starts voting or the deadline passes. Admins see the same active steps, with **Settings** as an additional menu option. Future and completed steps stay hidden for everyone.
 
-The host chooses categories with entries, sets **Votes per person** for each selected category, and starts voting with a deadline in local time. One vote is the default. Each vote goes to a different entry, and members can change their picks until the deadline. Starting voting closes nominations and locks the limits.
+In **Settings → Review nominations**, the organizer can view submissions grouped by category. Until voting starts, they can permanently delete a nomination and its attachment or mark it as a **Duplicate**. Duplicates remain labeled in **My submissions** and are excluded from ballots and results. Once voting starts, review is read-only.
+
+The host chooses categories with eligible entries, sets **Votes per person** for each selected category, and starts voting with a deadline in local time. One vote is the default. Each vote goes to a different entry, and members can change their picks until the deadline. Starting voting closes nominations and locks the limits. The voting overview defaults to **Votes left**, including partially completed categories. Choose **Completed** or **All categories** to revisit votes.
 
 After voting ends, the host can present results privately and share them with everyone. The presentation reveals the available podium places from third to first. Entries tied on votes share a place and appear on successive screens. Long nominations use as many pages as the text needs. Videos start automatically on reveal and loop until you leave the result. If the browser blocks sound, playback starts muted and you can unmute the video using its controls. Confetti celebrates third and second place, and fireworks celebrate first. Press Space or Enter to advance through results. Use the arrow keys to navigate and Escape to leave. The top-right controls toggle fullscreen or exit the presentation.
 
@@ -76,6 +78,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_stiff_shatterstar.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0004_magenta_calypso.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0005_entry_description.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0006_duplicate_nominations.sql
 npm run dev
 ```
 
@@ -136,6 +139,7 @@ node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0003_stiff_shatterstar.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0004_magenta_calypso.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0005_entry_description.sql
+node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/friendship-tests --file drizzle/0006_duplicate_nominations.sql
 node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/friendship-tests --ip 127.0.0.1 --inspector-port 0 --port 8788
 ```
 

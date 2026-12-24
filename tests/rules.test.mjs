@@ -6,6 +6,7 @@ import {
   nominationError,
   uploadAccept,
 } from "../lib/nomination.ts";
+import { voteProgress } from "../lib/ballot.ts";
 import { ceremonyViews } from "../lib/navigation.ts";
 import { invitationQuery, selectionQuery } from "../lib/invitations.ts";
 import { ceremonyPodium, quotePageCount } from "../lib/podium.ts";
@@ -208,3 +209,32 @@ test("admins and participants see only active ceremony steps", phaseNavigation);
 test("invitation links preserve the correct ceremony", invitationLinks);
 test("ceremony podium reveals tied ranks from third to first", podiumRules);
 test("ceremony quotes advance without a blank final page", quotePagination);
+
+/** Checks completion and remaining votes after selecting and removing entries.
+ * @throws AssertionError If another category affects the count or completion is stale.
+ */
+function ballotProgress() {
+  const category = { id: "quotes", voteLimit: 2 };
+  const votes = { photos: ["one"], quotes: [] };
+  assert.deepEqual(voteProgress(category, {}), {
+    used: 0,
+    remaining: 2,
+    complete: false,
+  });
+  votes.quotes.push("first");
+  assert.deepEqual(voteProgress(category, votes), {
+    used: 1,
+    remaining: 1,
+    complete: false,
+  });
+  votes.quotes.push("second");
+  assert.deepEqual(voteProgress(category, votes), {
+    used: 2,
+    remaining: 0,
+    complete: true,
+  });
+  votes.quotes.pop();
+  assert.equal(voteProgress(category, votes).complete, false);
+}
+
+test("category vote progress follows current selections", ballotProgress);

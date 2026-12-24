@@ -62,6 +62,7 @@ import {
   uploadAccept,
 } from "@/lib/nomination";
 import { readApiResponse } from "@/lib/api-response";
+import { voteProgress } from "@/lib/ballot";
 import { ceremonyViews } from "@/lib/navigation";
 import { invitationQuery, selectionQuery } from "@/lib/invitations";
 import { CeremonyPresentation } from "./ceremony-presentation";
@@ -308,6 +309,38 @@ function ProviderMark({ provider }: { provider: "google" | "apple" }) {
   );
 }
 
+/** Shows personal vote usage on a category card or in its ballot.
+ * @param props Category and the signed-in participant's selections.
+ * @returns Labeled vote counts and a visual progress indicator.
+ */
+function VoteProgress(props: { category: Category; votes: AppState["votes"] }) {
+  const { t } = useLanguage();
+  const { category, votes } = props;
+  const { used, remaining, complete } = voteProgress(category, votes);
+  return (
+    <div
+      className={`vote-progress ${complete ? "complete" : used ? "partial" : ""}`}
+    >
+      <div>
+        <span>
+          {complete && <CheckCircle2 size={15} />}
+          {used
+            ? t("{used} of {total} used", { used, total: category.voteLimit })
+            : t("Not started")}
+        </span>
+        <strong>
+          {remaining === 1
+            ? t("1 vote left")
+            : t("{count} votes left", { count: remaining })}
+        </strong>
+      </div>
+      <div className="vote-track" aria-hidden="true">
+        <div style={{ width: `${(100 * used) / category.voteLimit}%` }} />
+      </div>
+    </div>
+  );
+}
+
 /** Displays the full nomination, voting, and ceremony experience.
  * @returns Interactive awards application.
  */
@@ -318,10 +351,11 @@ export default function Awards() {
   const [requestedView, setView] = useState("categories");
   const [modal, setModal] = useState("");
   const previousModal = useRef("");
-  const previousAward = useRef<number | null>(null);
+  const previousAward = useRef<AppState["ceremony"]>(null);
   const [selected, setSelected] = useState<Category | null>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [filterChoice, setFilter] = useState("");
+  const [deletingId, setDeletingId] = useState("");
   const [sort, setSort] = useState("newest");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(
@@ -334,8 +368,10 @@ export default function Awards() {
   const [inviteUrl, setInviteUrl] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [adminIds, setAdminIds] = useState<string[]>([]);
-  const [presentingAwardId, setPresentingAwardId] = useState<number | null>(null);
-  const [now, setNow] = useState(Date.now());
+  const [presentingAwardId, setPresentingAwardId] = useState<number | null>(
+    null,
+  );
+  const [now, setNow] = useState(Date.now);
   const [loadError, setLoadError] = useState("");
 
   /** Refreshes authoritative server state without replacing useful data on failure.
@@ -351,7 +387,7 @@ export default function Awards() {
     });
     if (selectionQuery(window.location.search) !== query) return;
     if (response.status === 404 && query.startsWith("?award=")) {
-      if (query !== `?award=${previousAward.current}`)
+      if (query !== `?award=${previousAward.current?.id}`)
         setNotice({ text: "This ceremony could not be found.", error: true });
       clearAwardSelection();
       query = "";
@@ -372,6 +408,25 @@ export default function Awards() {
       url.searchParams.delete("invite");
       url.searchParams.set("award", String(state.ceremony.id));
       history.replaceState({}, "", url);
+    }
+    const previous = previousAward.current;
+    const current = state.ceremony;
+    previousAward.current = current;
+    if (previous?.id !== current?.id || previous?.phase !== current?.phase) {
+      setFilter("");
+      setSearch("");
+    }
+    if (previous?.id !== current?.id) {
+      setInviteUrl("");
+      setView(
+        ceremonyViews(!!current?.canManage, current?.phase ?? "nominations")[0],
+      );
+    }
+    if (current?.canManage && current.phase === "nominations") {
+      const eligible = new Set(
+        state.categories.filter((c) => c.eligibleCount > 0).map((c) => c.id),
+      );
+      setAdminIds((existing) => existing.filter((id) => eligible.has(id)));
     }
     setData(state);
     setLoaded(true);
@@ -416,33 +471,18 @@ export default function Awards() {
   useEffect(() => {
     if (mobile) mobileCloseButton.current?.focus();
   }, [mobile]);
-  useEffect(() => {
-    if (data.ceremony?.phase === "nominations")
-      setAdminIds((existing) =>
-        existing.filter((id) => data.categories.some((c) => c.id === id)),
-      );
-  }, [data.categories, data.ceremony?.phase]);
-
   const admin = data.ceremony?.canManage ?? false;
   const phase =
     data.ceremony?.phase === "voting" &&
     data.ceremony.endsAt &&
     now >= data.ceremony.endsAt
       ? "closed"
-      : (data.ceremony?.phase ?? "nominations");
+      : data.ceremony?.phase ?? "nominations";
   const open = phase === "nominations";
   const allowedViews = ceremonyViews(admin, phase);
   const view = allowedViews.includes(requestedView)
     ? requestedView
     : allowedViews[0];
-  useEffect(() => {
-    const id = data.ceremony?.id ?? null;
-    if (previousAward.current !== id) {
-      previousAward.current = id;
-      setInviteUrl("");
-      setView(ceremonyViews(admin, phase)[0]);
-    }
-  }, [data.ceremony?.id, admin, phase]);
   const workspaceReady = Boolean(data.user && data.ceremony && data.joined);
   const categories = useMemo(() => {
     if (language === "en") return data.categories;
@@ -467,15 +507,47 @@ export default function Awards() {
     }
   }, [modal]);
   const activeCategory = selected
-    ? (categories.find((c) => c.id === selected.id) ?? selected)
+    ? categories.find((c) => c.id === selected.id) ?? selected
     : null;
+  const reviewEntries = new Map<string, Entry[]>();
+  if (admin && modal === "review") {
+    for (const entry of [...data.entries, ...(data.duplicateEntries ?? [])]) {
+      const group = reviewEntries.get(entry.categoryId) ?? [];
+      group.push(entry);
+      reviewEntries.set(entry.categoryId, group);
+    }
+  }
   const ballotCategories = categories.filter((c) => c.included);
-  const visibleCategories = categories
+  const voting = view === "voting";
+  const filter = filterChoice || (voting ? "remaining" : "all");
+  const completed = new Set(
+    ballotCategories
+      .filter((category) => voteProgress(category, data.votes).complete)
+      .map((category) => category.id),
+  );
+  const pending = ballotCategories.length - completed.size;
+  const tabs = [
+    ...(voting
+      ? [
+          { id: "remaining", label: t("Votes left"), count: pending },
+          { id: "complete", label: t("Completed"), count: completed.size },
+        ]
+      : []),
+    {
+      id: "all",
+      label: t("All categories"),
+      count: voting ? ballotCategories.length : categories.length,
+    },
+    ...(!voting ? [{ id: "popular", label: t("Most loved") }] : []),
+    { id: "mine", label: t("By you") },
+  ];
+  const visibleCategories = (voting ? ballotCategories : categories)
     .filter(
       (c) =>
         c.title.toLowerCase().includes(search.toLowerCase()) &&
         (filter !== "mine" || c.creatorId === data.user?.id) &&
-        (view !== "voting" || c.included),
+        (filter !== "remaining" || !completed.has(c.id)) &&
+        (filter !== "complete" || completed.has(c.id)),
     )
     .sort((a, b) =>
       sort === "popular" || filter === "popular" ? b.upvotes - a.upvotes : 0,
@@ -532,6 +604,7 @@ export default function Awards() {
    * @param category Optional category context.
    */
   function launch(name: string, category?: Category) {
+    setDeletingId("");
     setNotice(null);
     setMobile(false);
     if (category) {
@@ -552,7 +625,7 @@ export default function Awards() {
     setView(destination);
     setMobile(false);
     setSearch("");
-    setFilter("all");
+    setFilter("");
     window.scrollTo(0, 0);
   }
 
@@ -772,13 +845,14 @@ export default function Awards() {
       closePresentation();
   }, [presentingAwardId, data.ceremony?.id, closePresentation]);
 
-  /** Renders an entry with its media and ballot action.
+  /** Renders an entry with its media and context-specific actions.
    * @param entry Nomination to display.
+   * @param review Whether this is the organizer's review of a nomination.
    * @returns Entry card.
    */
-  function entryCard(entry: Entry) {
+  function entryCard(entry: Entry, review = false) {
     const ballot = data.votes[entry.categoryId] ?? [];
-    const voted = ballot.includes(entry.id);
+    const voted = !review && ballot.includes(entry.id);
     const category = categories.find((item) => item.id === entry.categoryId);
     const canPick =
       category &&
@@ -788,6 +862,11 @@ export default function Awards() {
         className={`entry-card ${voted ? "is-voted" : ""}`}
         key={entry.id}
       >
+        {entry.duplicate && (
+          <p className="duplicate-label">
+            {t("Duplicate · Excluded from voting")}
+          </p>
+        )}
         <div className="entry-top">
           <span className="avatar small">
             {entry.nominee.slice(0, 1).toUpperCase()}
@@ -845,7 +924,8 @@ export default function Awards() {
             {entry.author}
             {entry.userId === data.user?.id && t(" · You")}
           </span>
-          {phase === "voting" && category?.included ? (
+          {review || entry.duplicate ? null : phase === "voting" &&
+            category?.included ? (
             <button
               className={`button small ${voted ? "secondary" : "primary"}`}
               disabled={busy || (!voted && !canPick)}
@@ -870,6 +950,65 @@ export default function Awards() {
             </span>
           )}
         </div>
+        {review && admin && open && (
+          <div className="nomination-controls">
+            {deletingId === entry.id ? (
+              <>
+                <p>
+                  {t(
+                    "Permanently delete this nomination and any attached file?",
+                  )}
+                </p>
+                <button
+                  className="button small secondary"
+                  disabled={busy}
+                  onClick={() => setDeletingId("")}
+                >
+                  {t("Keep nomination")}
+                </button>
+                <button
+                  className="button small delete-award-confirm"
+                  disabled={busy}
+                  onClick={() =>
+                    run(
+                      () => api("admin/delete-entry", { entryId: entry.id }),
+                      "Nomination deleted.",
+                    )
+                  }
+                >
+                  {t("Confirm deletion")}
+                </button>
+              </>
+            ) : (
+              <>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={entry.duplicate}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const duplicate = event.target.checked;
+                      run(() =>
+                        api("admin/duplicate", {
+                          entryId: entry.id,
+                          duplicate,
+                        }),
+                      );
+                    }}
+                  />
+                  {t("Duplicate")}
+                </label>
+                <button
+                  className="button small secondary delete-award-link"
+                  disabled={busy}
+                  onClick={() => setDeletingId(entry.id)}
+                >
+                  <Trash2 size={15} /> {t("Delete nomination")}
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </article>
     );
   }
@@ -1179,14 +1318,15 @@ export default function Awards() {
                         )}
                         <h2>
                           {view === "voting"
-                            ? t("Cast a little recognition.")
+                            ? t("{done} of {total} categories complete", {
+                                done: completed.size,
+                                total: ballotCategories.length,
+                              })
                             : t("Categories")}
                         </h2>
                         {view === "voting" && (
                           <p>
-                            {t(
-                              "Each category shows how many votes you have left. You can change your picks until the deadline.",
-                            )}
+                            {t("You can change your votes until the deadline.")}
                           </p>
                         )}
                       </div>
@@ -1197,26 +1337,15 @@ export default function Awards() {
                         role="group"
                         aria-label={t("Category filter")}
                       >
-                        {[
-                          { id: "all", label: t("All categories") },
-                          { id: "popular", label: t("Most loved") },
-                          ...(data.user
-                            ? [{ id: "mine", label: t("By you") }]
-                            : []),
-                        ].map((tab) => (
+                        {tabs.map((tab) => (
                           <button
                             key={tab.id}
                             className={filter === tab.id ? "selected" : ""}
+                            aria-pressed={filter === tab.id}
                             onClick={() => setFilter(tab.id)}
                           >
                             {tab.label}
-                            {tab.id === "all" && (
-                              <span>
-                                {view === "voting"
-                                  ? ballotCategories.length
-                                  : categories.length}
-                              </span>
-                            )}
+                            {"count" in tab && <span>{tab.count}</span>}
                           </button>
                         ))}
                       </div>
@@ -1255,20 +1384,14 @@ export default function Awards() {
                               onClick={() => launch("detail", category)}
                             >
                               <CategoryArt theme={category.theme} />
-
-                              {phase === "voting" &&
-                                category.included === 1 && (
-                                  <span className="starter-tag voted-tag">
-                                    {t("{remaining} of {total} votes left", {
-                                      remaining:
-                                        category.voteLimit -
-                                        (data.votes[category.id]?.length ?? 0),
-                                      total: category.voteLimit,
-                                    })}
-                                  </span>
-                                )}
                             </button>
                             <div className="category-body">
+                              {voting && (
+                                <VoteProgress
+                                  category={category}
+                                  votes={data.votes}
+                                />
+                              )}
                               <div className="category-summary">
                                 <h3>
                                   <button
@@ -1343,16 +1466,35 @@ export default function Awards() {
                           </article>
                         ))}
                       </div>
+                    ) : voting && filter === "remaining" && pending === 0 ? (
+                      <Empty
+                        icon={<CheckCircle2 />}
+                        title={t("All votes cast")}
+                        description={t(
+                          "You can change your votes until the deadline.",
+                        )}
+                        action={
+                          <button
+                            className="button primary"
+                            onClick={() => {
+                              setFilter("all");
+                              setSearch("");
+                            }}
+                          >
+                            {t("Review votes")}
+                          </button>
+                        }
+                      />
                     ) : (
                       <Empty
                         icon={<Search />}
                         title={
-                          search
+                          search || voting
                             ? t("No categories found")
                             : t("The stage is yours")
                         }
                         description={
-                          search
+                          search || voting
                             ? t("Try another name or clear your filters.")
                             : t(
                                 "Every great ceremony starts with one good idea. Propose the first category.",
@@ -1379,7 +1521,7 @@ export default function Awards() {
                       eyebrow={t("YOUR LITTLE HALL OF FAME")}
                       title={t("The moments you put forward.")}
                       description={t(
-                        "Your nominations live here. Everyone gets to see the full lineup when voting opens.",
+                        "Your nominations appear here. Entries marked as duplicates stay off the ballot.",
                       )}
                       action={
                         open ? (
@@ -1638,11 +1780,17 @@ export default function Awards() {
                           {t("People in the party")} <ChevronRight />
                         </span>
                       </button>
-                      <div>
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={() => launch("review")}
+                      >
                         <ImageIcon />
                         <strong>{data.stats.entries}</strong>
-                        <span>{t("Moments submitted")}</span>
-                      </div>
+                        <span>
+                          {t("Review nominations")} <ChevronRight />
+                        </span>
+                      </button>
                       <div>
                         <Vote />
                         <strong>{data.stats.votes}</strong>
@@ -1686,13 +1834,13 @@ export default function Awards() {
                           {categories.map((c) => (
                             <div
                               key={c.id}
-                              className={`admin-category ${!c.entryCount ? "unavailable" : ""}`}
+                              className={`admin-category ${!c.eligibleCount ? "unavailable" : ""}`}
                             >
                               <label className="admin-category-choice">
                                 <input
                                   type="checkbox"
                                   checked={adminIds.includes(c.id)}
-                                  disabled={!c.entryCount || busy}
+                                  disabled={!c.eligibleCount || busy}
                                   onChange={(e) =>
                                     setAdminIds(
                                       e.target.checked
@@ -1707,15 +1855,15 @@ export default function Awards() {
                                 <span>
                                   <strong>{c.title}</strong>
                                   <small>
-                                    {c.entryCount}
-                                    {" " + t("entries ·") + " "}
+                                    {c.eligibleCount}
+                                    {" " + t("eligible for voting ·") + " "}
                                     {c.upvotes}
                                     {" " + t("upvotes")}
-                                    {!c.entryCount && t(" · Needs an entry")}
+                                    {!c.eligibleCount && t(" · Needs an entry")}
                                   </small>
                                 </span>
                               </label>
-                              {c.entryCount > 0 && (
+                              {c.eligibleCount > 0 && (
                                 <label className="field admin-vote-limit">
                                   {t("Votes per person")}
                                   <input
@@ -1726,7 +1874,7 @@ export default function Awards() {
                                       { category: c.title },
                                     )}
                                     min={1}
-                                    max={c.entryCount}
+                                    max={c.eligibleCount}
                                     step={1}
                                     defaultValue={c.voteLimit}
                                     required
@@ -1876,6 +2024,36 @@ export default function Awards() {
               <X size={17} />
             </button>
           </div>
+        )}
+        {modal === "review" && admin && (
+          <Modal
+            title={t("Review nominations")}
+            wide
+            close={() => !busy && setModal("")}
+          >
+            <p className="modal-description">
+              {open
+                ? t(
+                    "Duplicates stay in My submissions and are excluded from voting.",
+                  )
+                : t("Voting has started. Nominations are now read-only.")}
+            </p>
+            {!data.stats.entries && (
+              <p className="info-note">{t("No entries to show.")}</p>
+            )}
+            {categories.map((category) => {
+              const entries = reviewEntries.get(category.id);
+              if (!entries) return null;
+              return (
+                <section key={category.id} className="detail-entries">
+                  <h3>
+                    {category.title} ({entries.length})
+                  </h3>
+                  {entries.map((entry) => entryCard(entry, true))}
+                </section>
+              );
+            })}
+          </Modal>
         )}
         {modal === "members" && admin && data.members && (
           <Modal title={t("People in the party")} close={() => setModal("")}>
@@ -2380,17 +2558,6 @@ export default function Awards() {
                 {" " + t("entries ·") + " "}
                 {activeCategory.upvotes} {t("category upvotes")}
               </span>
-              {phase === "voting" && activeCategory.included === 1 && (
-                <span className="badge lilac" role="status">
-                  <Vote size={15} />
-                  {t("{remaining} of {total} votes left", {
-                    remaining:
-                      activeCategory.voteLimit -
-                      (data.votes[activeCategory.id]?.length ?? 0),
-                    total: activeCategory.voteLimit,
-                  })}
-                </span>
-              )}
               {open && (
                 <button
                   className="button primary small"
@@ -2401,11 +2568,18 @@ export default function Awards() {
                 </button>
               )}
             </div>
+            {phase === "voting" && activeCategory.included === 1 && (
+              <div role="status">
+                <VoteProgress category={activeCategory} votes={data.votes} />
+              </div>
+            )}
             {open && (
               <p className="info-note">
                 <LockKeyhole size={15} />
                 {admin
-                  ? t("Host view: you can review all entries before voting.")
+                  ? t(
+                      "Duplicates stay in My submissions and are excluded from voting.",
+                    )
                   : t("Only your own entries appear until voting opens.")}
               </p>
             )}
@@ -2419,7 +2593,7 @@ export default function Awards() {
               <div className="detail-entries">
                 {data.entries
                   .filter((e) => e.categoryId === activeCategory.id)
-                  .map(entryCard)}
+                  .map((entry) => entryCard(entry, admin && open))}
               </div>
             ) : (
               <Empty

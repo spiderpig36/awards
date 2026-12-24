@@ -869,21 +869,47 @@ h3 {
   font-size: 27px;
   opacity: 0.65;
 }
-.starter-tag {
-  position: absolute;
-  right: 10px;
-  top: 10px;
-  font-size: 10px;
-  color: #746780;
-  background: #fffc;
-  border: 1px solid #fff8;
-  padding: 4px 7px;
-  border-radius: 4px;
+.vote-progress {
+  --progress-color: #625773;
+  padding: 10px 12px;
+  margin-bottom: 15px;
+  background: #f6f4f9;
+  border-radius: 8px;
+  color: var(--progress-color);
+  font-size: 13px;
+  font-weight: 550;
 }
-.voted-tag {
+.vote-progress.partial {
+  --progress-color: #6742a0;
+  background: var(--purple-pale);
+}
+.vote-progress.complete {
+  --progress-color: #24634c;
+  background: #e6f5ed;
+}
+.vote-progress > div:first-child,
+.vote-progress span {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
+}
+.vote-progress > div:first-child {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.vote-track {
+  height: 5px;
+  background: #33274d17;
+  border-radius: 8px;
+  margin-top: 8px;
+}
+.vote-track > div {
+  height: 100%;
+  background: var(--progress-color);
+  border-radius: inherit;
+}
+.modal .vote-progress {
+  margin: 16px 0 0;
 }
 .category-body {
   position: relative;
@@ -1451,6 +1477,42 @@ h3 {
   border-radius: 10px;
   padding: 21px;
   background: white;
+}
+.duplicate-label {
+  width: fit-content;
+  padding: 6px 10px;
+  margin-bottom: 14px;
+  color: #874709;
+  background: #fff1d9;
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: 6px;
+}
+.nomination-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  font-size: 14px;
+}
+.nomination-controls label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.nomination-controls input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--purple);
+}
+.nomination-controls p {
+  width: 100%;
+  color: #982f54;
 }
 .entry-card.is-voted {
   background: var(--purple-pale);
@@ -2796,9 +2858,6 @@ h3 {
     right: 61px;
     top: 59px;
   }
-  .starter-tag {
-    font-size: 12px;
-  }
   .art-corner {
     font-size: 10px;
   }
@@ -3347,10 +3406,6 @@ h3 {
 }
 .art-label {
   top: 21px;
-}
-.starter-tag {
-  top: 8px;
-  font-size: 10px;
 }
 .nav-item.active .nav-count {
   flex-shrink: 0;
