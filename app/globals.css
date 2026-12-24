@@ -1446,6 +1446,7 @@ h3 {
 }
 .detail-info {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -3009,10 +3010,6 @@ h3 {
   .entry-media {
     grid-template-columns: 1fr;
   }
-  .detail-info {
-    font-size: 12px;
-    flex-wrap: wrap;
-  }
   .privacy-note {
     font-size: 12px;
     line-height: 1.7;
@@ -4305,7 +4302,7 @@ h3 {
   .category-toolbar .search,
   .category-toolbar .select-wrap select,
   .category-bottom > button,
-  .detail-info > .button {
+  .detail-info .button {
     min-height: 44px;
   }
   .category-toolbar .search input,

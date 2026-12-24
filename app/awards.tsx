@@ -506,9 +506,24 @@ export default function Awards() {
       previousModal.current = modal;
     }
   }, [modal]);
-  const activeCategory = selected
-    ? categories.find((c) => c.id === selected.id) ?? selected
-    : null;
+  const activeCategory = categories.find(
+    (category) => category.id === selected?.id,
+  );
+  const categoryCounts = activeCategory && (
+    <>
+      {activeCategory.entryCount}{" "}
+      {t(activeCategory.entryCount === 1 ? "entry" : "entries")} ·{" "}
+      {activeCategory.upvotes} {t(activeCategory.upvotes === 1 ? "like" : "likes")}
+    </>
+  );
+  const visibleEntries =
+    modal === "detail" && activeCategory
+      ? data.entries.filter((entry) => entry.categoryId === activeCategory.id)
+      : [];
+  const canDeleteCategory =
+    open &&
+    activeCategory &&
+    (admin || activeCategory.creatorId === data.user?.id);
   const reviewEntries = new Map<string, Entry[]>();
   if (admin && modal === "review") {
     for (const entry of [...data.entries, ...(data.duplicateEntries ?? [])]) {
@@ -560,10 +575,7 @@ export default function Awards() {
     hours: Math.floor(remaining / 3600000) % 24,
     minutes: Math.floor(remaining / 60000) % 60,
   });
-  const entryCategory = selected
-    ? categories.find((c) => c.id === selected.id)
-    : undefined;
-  const formats = entryCategory?.types ?? [];
+  const formats = activeCategory?.types ?? [];
   const acceptsText = formats.includes("text");
   const accept = uploadAccept(formats);
   const uploadLabel = formats.includes("image")
@@ -804,6 +816,23 @@ export default function Awards() {
       }, "Your award is ready. You're its admin.")
     )
       setModal("");
+  }
+
+  /** Deletes the confirmed category and refreshes the remaining nominations.
+   * @returns Resolves after refreshing the award or displaying the server error.
+   */
+  async function deleteSelectedCategory() {
+    if (!activeCategory || !canDeleteCategory) return;
+    const categoryId = activeCategory.id;
+    if (
+      await run(
+        () => api("delete-category", { categoryId }),
+        "Category deleted.",
+      )
+    ) {
+      setSelected(null);
+      setModal("");
+    }
   }
 
   /** Deletes the selected award after confirmation and reloads the award chooser or next award.
@@ -2368,7 +2397,7 @@ export default function Awards() {
                   <select
                     name="categoryId"
                     required
-                    value={selected?.id ?? ""}
+                    value={activeCategory?.id ?? ""}
                     onChange={(e) => {
                       const category =
                         categories.find((c) => c.id === e.target.value) ?? null;
@@ -2388,7 +2417,7 @@ export default function Awards() {
                   </select>
                   <ChevronDown size={16} />
                 </div>
-                {entryCategory && (
+                {activeCategory && (
                   <span className="field-hint">
                     {t("Allowed formats") + " · "}
                     {formats.map((type) => t(type)).join(", ")}
@@ -2404,7 +2433,7 @@ export default function Awards() {
                   placeholder={t("A person, a group, or the moment itself")}
                 />
               </label>
-              {entryCategory && (
+              {activeCategory && (
                 <label className="field">
                   {acceptsText ? (
                     <>
@@ -2441,7 +2470,7 @@ export default function Awards() {
                   placeholder={t("Add a little context.")}
                 />
               </label>
-              {entryCategory && accept && (
+              {activeCategory && accept && (
                 <>
                   <label className="upload-zone">
                     <Upload size={25} />
@@ -2523,7 +2552,7 @@ export default function Awards() {
               </p>
               <button
                 className="button primary full"
-                disabled={busy || !selected}
+                disabled={busy || !activeCategory}
               >
                 {busy ? (
                   <>
@@ -2553,19 +2582,27 @@ export default function Awards() {
               <p className="modal-description">{activeCategory.description}</p>
             )}
             <div className="detail-info">
-              <span>
-                {activeCategory.entryCount}
-                {" " + t("entries ·") + " "}
-                {activeCategory.upvotes} {t("category upvotes")}
-              </span>
+              <span>{categoryCounts}</span>
               {open && (
-                <button
-                  className="button primary small"
-                  onClick={() => launch("entry", activeCategory)}
-                >
-                  <Plus size={15} />
-                  {" " + t("Submit an entry")}
-                </button>
+                <div className="button-row">
+                  {canDeleteCategory && (
+                    <button
+                      className="button secondary small delete-award-link"
+                      disabled={busy}
+                      onClick={() => launch("delete-category", activeCategory)}
+                    >
+                      <Trash2 size={15} /> {t("Delete category")}
+                    </button>
+                  )}
+                  <button
+                    className="button primary small"
+                    disabled={busy}
+                    onClick={() => launch("entry", activeCategory)}
+                  >
+                    <Plus size={15} />
+                    {" " + t("Submit an entry")}
+                  </button>
+                </div>
               )}
             </div>
             {phase === "voting" && activeCategory.included === 1 && (
@@ -2588,14 +2625,11 @@ export default function Awards() {
                 {t("This category wasn't selected for the final ballot.")}
               </p>
             )}
-            {data.entries.filter((e) => e.categoryId === activeCategory.id)
-              .length ? (
+            {visibleEntries.length ? (
               <div className="detail-entries">
-                {data.entries
-                  .filter((e) => e.categoryId === activeCategory.id)
-                  .map((entry) => entryCard(entry, admin && open))}
+                {visibleEntries.map((entry) => entryCard(entry, admin && open))}
               </div>
-            ) : (
+            ) : open && activeCategory.entryCount > 0 ? null : (
               <Empty
                 icon={<ImageIcon />}
                 title={
@@ -2757,36 +2791,77 @@ export default function Awards() {
             </div>
           </Modal>
         )}
+        {modal === "delete-category" && activeCategory && canDeleteCategory && (
+          <DeleteDialog
+            title={t("Delete {category}?", { category: activeCategory.title })}
+            description={
+              <>
+                <strong>{categoryCounts}</strong>
+                <br />
+                {t(
+                  "This permanently deletes the category and all its likes, nominations and attached files, including those submitted by others.",
+                )}
+              </>
+            }
+            keep={t("Keep category")}
+            confirm={t("Delete category")}
+            busy={busy}
+            cancel={() => setModal("detail")}
+            onConfirm={deleteSelectedCategory}
+          />
+        )}
         {modal === "delete-award" && admin && data.ceremony && (
-          <Modal
+          <DeleteDialog
             title={t("Delete {award}?", { award: data.ceremony.name })}
-            close={() => !busy && setModal("")}
-          >
-            <p className="modal-description">
-              {t(
-                "This permanently deletes the award, its nominations, votes, and invitations.",
-              )}
-            </p>
-            <div className="button-row">
-              <button
-                className="button secondary"
-                disabled={busy}
-                onClick={() => setModal("")}
-              >
-                {t("Keep award")}
-              </button>
-              <button
-                className="button delete-award-confirm"
-                disabled={busy}
-                onClick={deleteSelectedAward}
-              >
-                {busy ? t("Deleting…") : t("Delete award")}
-              </button>
-            </div>
-          </Modal>
+            description={t(
+              "This permanently deletes the award, its nominations, votes, and invitations.",
+            )}
+            keep={t("Keep award")}
+            confirm={t("Delete award")}
+            busy={busy}
+            cancel={() => setModal("")}
+            onConfirm={deleteSelectedAward}
+          />
         )}
       </div>
     </ModalNoticeContext.Provider>
+  );
+}
+
+/** Confirms permanent category or award removal before sending the request.
+ * @param props Localized labels, pending state and handlers for both choices.
+ * @returns A confirmation dialog with a safe cancel action.
+ */
+function DeleteDialog(props: {
+  title: string;
+  description: ReactNode;
+  keep: string;
+  confirm: string;
+  busy: boolean;
+  cancel: () => void;
+  onConfirm: () => Promise<void>;
+}) {
+  const { t } = useLanguage();
+  return (
+    <Modal title={props.title} close={() => !props.busy && props.cancel()}>
+      <p className="modal-description">{props.description}</p>
+      <div className="button-row">
+        <button
+          className="button secondary"
+          disabled={props.busy}
+          onClick={props.cancel}
+        >
+          {props.keep}
+        </button>
+        <button
+          className="button delete-award-confirm"
+          disabled={props.busy}
+          onClick={props.onConfirm}
+        >
+          {props.busy ? t("Deleting…") : props.confirm}
+        </button>
+      </div>
+    </Modal>
   );
 }
 

@@ -10,6 +10,8 @@ The top-left title returns to the active stage of the current award. Each browse
 
 An organizer can permanently remove their ceremony in **Settings → Delete award**. Confirming removes its categories, nominations, votes, memberships, and invitation links. Its attached files are queued for deletion from storage.
 
+Before voting starts, the category creator or award organizer can open a category and choose **Delete category**. Confirming permanently removes the category, its likes, everyone's nominations and their attachments. This also works for starter categories.
+
 The optional six starter categories belong to the new ceremony. Categories, entries, ballots, statistics, memberships, and admin actions are scoped to each ceremony. Existing records from the original single ceremony remain associated with ceremony 1 through the legacy category fallback. After upgrading an existing single-ceremony database, run the separate data backfill in `scripts/backfill-legacy-members.sql` once to retain its existing members. Schema migrations preserve existing data.
 
 The interface supports English and German. It uses the first supported browser language, defaults to English, and remembers an explicit choice from the header. The starter categories follow the interface language. User-entered names and nominations are displayed as written.

@@ -153,7 +153,6 @@ export const german: Record<string, string> = {
   "Build your ballot": "Abstimmung vorbereiten",
   "Select categories with entries and set how many picks each person can make in each category. Starting voting closes nominations and locks these limits.":
     "Wähle Kategorien mit Beiträgen und lege die Stimmen pro Person fest. Mit dem Start der Abstimmung enden die Nominierungen und die Stimmlimits werden gesperrt.",
-  "entries ·": "Beiträge ·",
   upvotes: "Likes",
   " · Needs an entry": " · Benötigt einen Beitrag",
   "Votes per person": "Stimmen pro Person",
@@ -263,7 +262,6 @@ export const german: Record<string, string> = {
     "Dein Beitrag bleibt bis zur Abstimmung privat. Die Organisation kann ihn vorher ansehen.",
   "Uploading & submitting…": "Wird hochgeladen und eingereicht …",
   "Nominate this moment": "Diesen Moment nominieren",
-  "category upvotes": "Likes für die Kategorie",
   "Duplicates stay in My submissions and are excluded from voting.":
     "Duplikate bleiben unter „Meine Beiträge“ sichtbar und stehen nicht zur Wahl.",
   "Only your own entries appear until voting opens.":
@@ -348,6 +346,14 @@ export const german: Record<string, string> = {
   "Next nominee": "Nächste Nominierung",
   "Nominee {current} of {total}": "Nominierung {current} von {total}",
   "Page {current} of {total}": "Seite {current} von {total}",
+  "Delete category": "Kategorie löschen",
+  "Delete {category}?": "„{category}“ löschen?",
+  "Keep category": "Kategorie behalten",
+  "Category deleted.": "Die Kategorie wurde gelöscht.",
+  "This permanently deletes the category and all its likes, nominations and attached files, including those submitted by others.":
+    "Die Kategorie wird mit allen Likes, Nominierungen und Anhängen dauerhaft gelöscht. Das gilt auch für Beiträge anderer Personen.",
+  "Only the category creator or award admin can delete this category before voting starts.":
+    "Nur der Ersteller der Kategorie oder der Award-Admin kann die Kategorie vor Beginn der Abstimmung löschen.",
   "Delete award": "Award löschen",
   "Delete {award}?": "{award} löschen?",
   "This permanently deletes the award, its nominations, votes, and invitations.":

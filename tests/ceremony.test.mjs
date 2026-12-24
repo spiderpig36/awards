@@ -257,6 +257,59 @@ async function moderateNominations(
   return entryId;
 }
 
+/** Exercises category deletion with starter categories and another member's media.
+ * @param host Organizer of the selected ceremony.
+ * @param creator Participant proposing categories.
+ * @param other Different participant submitting an entry.
+ * @returns Resolves once permissions, cleanup and isolation have been checked.
+ * @throws AssertionError If a category or its contents have unexpected visibility.
+ */
+async function categoryDeletion(host, creator, other) {
+  const before = await host.request("state");
+  const starter = before.categories.find((c) => c.title === "Best Plot Twist");
+  await creator.request("delete-category", { categoryId: starter.id }, 403);
+  await host.request("delete-category", { categoryId: starter.id });
+  await creator.request("categories", { title: "Outtakes", types: ["image"] });
+  await creator.request("categories", { title: "Bloopers", types: ["text"] });
+  const { categories } = await host.request("state");
+  const categoryId = categories.find((c) => c.title === "Outtakes").id;
+  const second = categories.find((c) => c.title === "Bloopers");
+  const photo = await other.request("upload", fileForm(), 201);
+  await other.request("upvote", { categoryId, active: true });
+  await other.request("entries", {
+    categoryId,
+    title: "A candid photo",
+    nominee: "Kim",
+    assetIds: [photo.id],
+  });
+  await other.request("delete-category", { categoryId }, 403);
+  const unchanged = await host.request("state");
+  assert.equal(
+    unchanged.categories.find((c) => c.id === categoryId).upvotes,
+    1,
+  );
+  const nomination = unchanged.entries.find((e) => e.categoryId === categoryId);
+  await host.request("admin/duplicate", {
+    entryId: nomination.id,
+    duplicate: true,
+  });
+  assert.equal((await creator.request("state")).entries.length, 0);
+  assert.equal((await host.media(photo.id)).status, 200);
+  await creator.request("delete-category", { categoryId });
+  await creator.request("delete-category", { categoryId }, 404);
+  assert.equal((await other.media(photo.id)).status, 404);
+  assert.equal((await host.media(photo.id)).status, 404);
+  const remaining = await host.request("state");
+  assert.equal(remaining.stats.entries, before.stats.entries);
+  assert.ok(remaining.categories.some((c) => c.id === second.id));
+  await host.request("delete-category", { categoryId: second.id });
+  const after = await host.request("state");
+  assert.deepEqual(
+    after.categories,
+    before.categories.filter((c) => c.id !== starter.id),
+  );
+}
+
 /** Verifies ceremony isolation, creator roles, exact nomination formats, and deadline behavior.
  * @returns Resolves after the complete ceremony lifecycle succeeds.
  */
@@ -368,6 +421,11 @@ async function ceremonyLifecycle() {
   early.select(awardId);
   assert.equal((await early.request("state")).joined, false);
   await early.request("categories", { title: "Not joined" }, 403);
+  await early.request(
+    "delete-category",
+    { categoryId: state.categories[0].id },
+    403,
+  );
   await early.request("join", {});
   const party = await host.request("state");
   assert.equal(party.stats.members, 4);
@@ -397,6 +455,12 @@ async function ceremonyLifecycle() {
   guest.select(null);
   await member.request("admin/start", { categoryIds: [], endsAt: 0 }, 403);
   await guest.request("categories", { title: "Anonymous" }, 401);
+  await guest.request(
+    "delete-category",
+    { categoryId: state.categories[0].id },
+    401,
+  );
+  await categoryDeletion(host, member, other);
   const otherOrigin = new URL(origin);
   otherOrigin.port = otherOrigin.port === "65535" ? "65534" : "65535";
   await member.request(
@@ -640,6 +704,7 @@ async function ceremonyLifecycle() {
     false,
   );
   await member.request("upvote", { categoryId: quote.id, active: true }, 404);
+  await member.request("delete-category", { categoryId: textCategory.id }, 404);
   await member.request(
     "entries",
     {
@@ -774,6 +839,8 @@ async function ceremonyLifecycle() {
   const locked = { entryId: duplicateId, duplicate: false };
   await host.request("admin/duplicate", locked, 409);
   await host.request("admin/delete-entry", { entryId: first.id }, 409);
+  await host.request("delete-category", { categoryId: quote.id }, 409);
+  await member.request("delete-category", { categoryId: textCategory.id }, 409);
   assert.equal(
     (await host.request("state")).duplicateEntries[0].id,
     duplicateId,
@@ -833,6 +900,8 @@ async function ceremonyLifecycle() {
   assert.equal(results.duplicateEntries[0].id, duplicateId);
   await host.request("admin/duplicate", locked, 409);
   await host.request("admin/delete-entry", { entryId: first.id }, 409);
+  await host.request("delete-category", { categoryId: quote.id }, 409);
+  await member.request("delete-category", { categoryId: textCategory.id }, 409);
   assert.equal(results.entries.find((e) => e.id === first.id).votes, 1);
   assert.equal(results.entries.find((e) => e.id === secondEntry.id).votes, 1);
   await member.request("admin/reveal", {}, 403);

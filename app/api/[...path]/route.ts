@@ -459,6 +459,58 @@ function removeEntryMedia(entries: string): string[] {
   ];
 }
 
+/** Builds the ordered cleanup shared by category and whole-award deletion.
+ * @param categories Parameterized query selecting the authorized categories.
+ * @returns SQL statements to execute together in one database transaction.
+ */
+function removeCategories(categories: string): string[] {
+  const entries = `SELECT id FROM entries WHERE categoryId IN (${categories})`;
+  return [
+    ...removeEntryMedia(entries),
+    `DELETE FROM votes WHERE categoryId IN (${categories}) OR entryId IN (${entries})`,
+    `DELETE FROM upvotes WHERE categoryId IN (${categories})`,
+    `DELETE FROM entries WHERE categoryId IN (${categories})`,
+    `DELETE FROM categories WHERE id IN (${categories})`,
+  ];
+}
+
+/** Deletes a category and its submissions while the ceremony accepts nominations.
+ * @param awardId Selected ceremony identifier.
+ * @param categoryId Category to remove from the ceremony.
+ * @param userId Signed-in category creator or ceremony organizer.
+ * @returns Resolves once the category is gone and media cleanup is scheduled.
+ * @throws AppError If the category is missing, unauthorized or locked.
+ */
+async function deleteCategory(
+  awardId: number,
+  categoryId: string,
+  userId: string,
+): Promise<void> {
+  const database = db();
+  const target = `SELECT c.id FROM categories c JOIN ceremony a ON a.id=COALESCE(c.ceremonyId,1)
+    WHERE c.id=?1 AND a.id=?2 AND a.phase='nominations' AND (c.creatorId=?3 OR a.ownerId=?3)`;
+  const results = await database.batch(
+    removeCategories(target).map((query) =>
+      database.prepare(query).bind(categoryId, awardId, userId),
+    ),
+  );
+  if (!results.at(-1)?.meta.changes) {
+    const category = await database
+      .prepare(
+        "SELECT id FROM categories WHERE id=? AND COALESCE(ceremonyId,1)=?",
+      )
+      .bind(categoryId, awardId)
+      .first();
+    if (!category)
+      throw new AppError("Category not found in this ceremony.", 404);
+    throw new AppError(
+      "Only the category creator or award admin can delete this category before voting starts.",
+      403,
+    );
+  }
+  waitUntil(purgeAwardMedia());
+}
+
 /** Removes an owned award and its dependent records in a single database transaction.
  * @param awardId The explicitly selected ceremony identifier.
  * @param ownerId The signed-in creator's account identifier.
@@ -468,13 +520,8 @@ function removeEntryMedia(entries: string): string[] {
 async function deleteAward(awardId: number, ownerId: string): Promise<void> {
   const award = "SELECT id FROM ceremony WHERE id=?1 AND ownerId=?2";
   const categories = `SELECT id FROM categories WHERE COALESCE(ceremonyId,1) IN (${award})`;
-  const entries = `SELECT id FROM entries WHERE categoryId IN (${categories})`;
   const queries = [
-    ...removeEntryMedia(entries),
-    `DELETE FROM votes WHERE categoryId IN (${categories}) OR entryId IN (${entries})`,
-    `DELETE FROM upvotes WHERE categoryId IN (${categories})`,
-    `DELETE FROM entries WHERE categoryId IN (${categories})`,
-    `DELETE FROM categories WHERE id IN (${categories})`,
+    ...removeCategories(categories),
     `DELETE FROM invitations WHERE ceremonyId IN (${award})`,
     `DELETE FROM ceremony_members WHERE ceremonyId IN (${award})`,
     "DELETE FROM ceremony WHERE id=?1 AND ownerId=?2",
@@ -754,6 +801,13 @@ async function mutate(
       .run();
     if (!result.meta.changes)
       throw new AppError("Nominations have just closed.", 409);
+  } else if (path === "delete-category") {
+    await requirePhase(request, "nominations");
+    await deleteCategory(
+      award.id,
+      field(input.categoryId, "Category"),
+      user.id,
+    );
   } else if (path === "upvote") {
     await requirePhase(request, "nominations");
     const categoryId = field(input.categoryId, "Category");
@@ -769,9 +823,9 @@ async function mutate(
     if (input.active === true)
       await db()
         .prepare(
-          "INSERT OR IGNORE INTO upvotes(categoryId,userId) SELECT ?,? WHERE EXISTS(SELECT 1 FROM ceremony WHERE id=? AND phase='nominations')",
+          "INSERT OR IGNORE INTO upvotes(categoryId,userId) SELECT c.id,? FROM categories c JOIN ceremony a ON a.id=COALESCE(c.ceremonyId,1) WHERE c.id=? AND a.id=? AND a.phase='nominations'",
         )
-        .bind(categoryId, user.id, award.id)
+        .bind(user.id, categoryId, award.id)
         .run();
     else
       await db()
@@ -843,18 +897,19 @@ async function mutate(
     const statements = [
       db()
         .prepare(
-          `INSERT INTO entries(id,kind,categoryId,title,nominee,text,description,userId,createdAt) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM ceremony WHERE id=? AND phase='nominations')${assetCondition}`,
+          `INSERT INTO entries(id,kind,categoryId,title,nominee,text,description,userId,createdAt) SELECT ?,?,c.id,?,?,?,?,?,? FROM categories c JOIN ceremony a ON a.id=COALESCE(c.ceremonyId,1)
+           WHERE c.id=? AND a.id=? AND a.phase='nominations'${assetCondition}`,
         )
         .bind(
           id,
           kind,
-          categoryId,
           acceptsText ? "" : field(input.title, "Entry title", 120),
           field(input.nominee, "Nominee", 100),
           acceptsText ? text : "",
           description,
           user.id,
           Date.now(),
+          categoryId,
           award.id,
           ...(files.length ? [files[0].id, user.id] : []),
         ),
